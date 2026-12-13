@@ -15,7 +15,7 @@ from app.crud.crud_user import user as crud_user
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.token import LoginRequest, Token
-from app.schemas.user import UserResponse
+from app.schemas.user import UserResponse, ProfileName
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -183,3 +183,20 @@ def change_password(payload: ChangePasswordRequest, current_user: User = Depends
         'must_change_password': False,
         'session_version': current_user.session_version + 1,
     })
+
+
+@router.patch('/me/profile', response_model=UserResponse)
+def update_md_name(payload: ProfileName, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_active_user)):
+    if (user.must_change_password or user.id != settings.MD_ACCOUNTING_USER_ID
+            or user.role not in {UserRole.OWNER, UserRole.SUPER_ADMIN}):
+        raise HTTPException(403, 'Only the designated MD may edit this profile.')
+    account = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
+    current = UserResponse.model_validate(account)
+    if not current.designation or not account.is_active or current.full_name != payload.previous_name:
+        raise HTTPException(409, 'Your profile changed. Refresh before editing.')
+    account.full_name = payload.full_name
+    db.flush()
+    result = UserResponse.model_validate(account)
+    db.commit()
+    return result

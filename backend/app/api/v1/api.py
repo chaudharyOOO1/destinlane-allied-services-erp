@@ -1,3 +1,6 @@
+from app.api.v1.endpoints import reminders
+from app.api.v1.endpoints import gst_tracker
+from app.api.v1.endpoints import invoice_records
 from fastapi import APIRouter
 from app.api.v1.endpoints import staff_payroll, company, company_documents, internal_staff, travel_expenses, md_accounting, md_transactions, dashboard
 from app.api.v1.endpoints import auth,users,erp,employees,employee_documents,employee_workflow,client_master,site_master,control_center,roster_master,attendance_master,erp_controls,accounts_master,mobile_sync,recruitment,staff,contract_master,payroll,owner
@@ -30,3 +33,6 @@ api_router.include_router(accounts_master.router,prefix="/erp",tags=["ERP Accoun
 api_router.include_router(mobile_sync.router,prefix="/mobile",tags=["Mobile ERP Sync"])
 api_router.include_router(payroll.router,prefix="/erp",tags=["Payroll & Billing Automation"])
 api_router.include_router(owner.router,prefix="/owner",tags=["Owner Executive Command Center"])
+api_router.include_router(invoice_records.router,prefix="/erp",tags=["Sales register"])
+api_router.include_router(gst_tracker.router,prefix="/erp",tags=["GST calendar"])
+api_router.include_router(reminders.router,prefix="/erp",tags=["Reminders"])

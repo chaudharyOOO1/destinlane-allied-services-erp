@@ -91,3 +91,15 @@ def test_client_permission_denial_before_reads(clients_client):
         db.execute(text("insert into public.user_permissions values(1,'clients.view',false)"));db.commit()
     assert http.get(BASE,headers=headers).status_code==403
     assert http.get(BASE).status_code==401
+
+
+def test_multiple_unregistered_clients(clients_client):
+    http, sessions, headers = clients_client
+    for category in ('ONE_TIME', 'MONTHLY'):
+        data = dict(PROFILE, company_name=category, category=category, pan='ABCDE1234F')
+        data.pop('gstin')
+        response = http.post(BASE, headers=headers, json=data)
+        assert response.status_code == 201, response.text
+        assert response.json()['profile']['category'] == category
+    with sessions() as db:
+        assert db.query(Client).filter(Client.gstin.is_(None), Client.gst_number.is_(None)).count() == 2

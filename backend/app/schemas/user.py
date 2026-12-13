@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator
+from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator, model_validator
 from app.models.enums import UserRole
 
 
@@ -86,3 +86,20 @@ class UserResponse(BaseModel):
     updated_at: datetime
     password_initialized_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
+
+    designation: str | None = None
+
+    @model_validator(mode='after')
+    def display_identity(self):
+        from app.core.config import settings
+        if self.id == settings.MD_ACCOUNTING_USER_ID and self.role in {UserRole.OWNER, UserRole.SUPER_ADMIN}:
+            self.designation = 'Managing Director (MD)'
+            if self.full_name.strip().casefold() == 'destinlane administrator':
+                self.full_name = 'Sandeep Chaudhary'
+        return self
+
+
+class ProfileName(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    full_name: str = Field(min_length=2, max_length=150)
+    previous_name: str = Field(min_length=2, max_length=255)

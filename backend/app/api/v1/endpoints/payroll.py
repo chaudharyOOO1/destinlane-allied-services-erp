@@ -295,12 +295,15 @@ def generate_attendance_invoice(payload: dict, db: Session = Depends(get_db), cu
       group by s.id,s.site_name,s.client_id,c.company_name,c.branch_region,s.branch_region"""),params).mappings().all()
     generated=[]
     for row in rows:
-        subtotal=round(float(row["service_value"] or 0)+float(row["overtime_value"] or 0),2)
+        subtotal=(Decimal(str(row['service_value'] or 0))+Decimal(str(row['overtime_value'] or 0))).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
         if subtotal<=0: continue
         client_region=(row["branch_region"] or "").upper()
         site_state=(row["site_region"] or row["branch_region"] or "").upper()
         intra=client_region==site_state
-        tax=round(subtotal*0.18,2); cgst=round(tax/2,2) if intra else 0; sgst=round(tax/2,2) if intra else 0; igst=tax if not intra else 0
+        tax=(subtotal*Decimal('.18')).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
+        cgst=(tax/2).quantize(Decimal('.01'),rounding=ROUND_HALF_UP) if intra else Decimal(0)
+        sgst=tax-cgst if intra else Decimal(0)
+        igst=Decimal(0) if intra else tax
         invoice_number=f"AUTO-{billing_month.strftime('%Y%m')}-{row['site_id']}"
         data={"client_id":row["client_id"],"invoice_number":invoice_number,"billing_month":billing_month.isoformat()[:7],"issue_date":business_date(),"due_date":max(business_date(),month_end),
           "subtotal":subtotal,"tax_rate":18,"cgst":cgst,"sgst":sgst,"igst":igst,"tax_amount":tax,"total_amount":subtotal+tax,

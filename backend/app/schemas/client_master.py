@@ -7,7 +7,8 @@ from pydantic import BaseModel,ConfigDict,Field,field_validator,model_validator
 class ClientProfile(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     company_name: str = Field(min_length=2,max_length=255)
-    gstin: str
+    gstin: str = ''
+    category: Literal['MONTHLY','ONE_TIME'] = 'MONTHLY'
     pan: str = ''
     cin: str = ''
     registration_no: str = Field(default='',max_length=100)
@@ -42,7 +43,7 @@ class ClientProfile(BaseModel):
     def identifiers(cls,value,info):
         value=value.upper()
         patterns={'gstin':r'[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]','pan':r'[A-Z]{5}[0-9]{4}[A-Z]','cin':r'[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}'}
-        if (value or info.field_name=='gstin') and not re.fullmatch(patterns[info.field_name],value):raise ValueError('Invalid '+info.field_name.upper()+' format.')
+        if value and not re.fullmatch(patterns[info.field_name],value):raise ValueError('Invalid '+info.field_name.upper()+' format.')
         return value
 
     @field_validator('contact_phone','accounts_phone')
@@ -69,7 +70,7 @@ class ClientProfile(BaseModel):
 
     @model_validator(mode='after')
     def coherence(self):
-        if self.pan and self.pan!=self.gstin[2:12]:raise ValueError('PAN must match the PAN in GSTIN.')
+        if self.gstin and self.pan and self.pan!=self.gstin[2:12]:raise ValueError('PAN must match the PAN in GSTIN.')
         if self.contract_start_date and self.contract_end_date and self.contract_end_date<self.contract_start_date:raise ValueError('Contract end date must follow start date.')
         if bool(self.contract_start_date)!=bool(self.contract_end_date):raise ValueError('Enter both contract dates together.')
         if len(set(self.field_officer_ids))!=len(self.field_officer_ids) or any(x<1 for x in self.field_officer_ids):raise ValueError('Choose unique valid field officers.')

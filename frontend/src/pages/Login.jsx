@@ -30,21 +30,15 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 px-5 py-8 text-slate-900 sm:px-10">
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-6xl flex-col">
-        <header><CompanyLogo /></header>
-        <main className="grid flex-1 items-center gap-12 py-12 lg:grid-cols-2 lg:gap-24">
-          <section className="hidden max-w-lg lg:block" aria-label="Company workspace">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Company workspace</p>
-            <h1 className="mt-5 text-4xl font-semibold leading-tight tracking-tight text-slate-950">A clear view of your business.</h1>
-            <p className="mt-5 text-base leading-7 text-slate-600">Manage people, sites and daily operations. Keep your records and company finances together.</p>
-            <p className="mt-8 border-l-2 border-slate-300 pl-4 text-sm leading-6 text-slate-500">Sign in with your assigned account. Your role determines the information and actions available to you.</p>
-          </section>
-          <section className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9" aria-labelledby="login-title">
-            <div className="mb-8">
-              <h2 id="login-title" className="text-2xl font-semibold tracking-tight text-slate-950">Sign in</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">Enter your details to access the DestinLane ERP.</p>
-            </div>
+    <div className="min-h-dvh grid place-items-center px-4 py-10 text-slate-900"
+      style={{background:'radial-gradient(ellipse at 10% 5%, #155372, transparent 56%), linear-gradient(135deg,#092b44 35%,#051626)'}}>
+      <main className="w-full max-w-[440px]">
+        <section className="rounded-3xl bg-white px-6 py-9 shadow-2xl sm:px-10 sm:py-11" aria-labelledby="login-title">
+          <CompanyLogo textOnlyFallback />
+          <div className="my-8 border-t border-slate-200 pt-7">
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-teal-800">Company workspace</p>
+            <h1 id="login-title" className="mt-2 text-3xl font-semibold tracking-tight">Sign in</h1>
+          </div>
           <form onSubmit={submit} className="space-y-5" aria-busy={submitting}>
             <div>
               <label htmlFor="login-id" className="block text-sm font-medium text-slate-700 mb-1.5">Login ID</label>
@@ -59,13 +53,12 @@ export default function Login() {
               </div>
             </div>
             {error && <div id="login-error" role="alert" className="flex gap-2 items-start rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700"><AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /><span>{typeof error === 'string' ? error : 'Unable to sign in. Check your details and try again.'}</span></div>}
-            <button disabled={submitting} className="w-full h-11 rounded-xl bg-slate-950 text-white font-semibold text-sm hover:bg-slate-800 disabled:opacity-60 flex items-center justify-center gap-2">{submitting ? 'Signing in…' : <>Sign in <ArrowRight className="w-4 h-4" /></>}</button>
+            <button disabled={submitting} className="w-full h-11 rounded-xl bg-[#0b3956] text-white font-semibold text-sm hover:bg-slate-800 disabled:opacity-60 flex items-center justify-center gap-2">{submitting ? 'Signing in…' : <>Sign in <ArrowRight className="w-4 h-4" /></>}</button>
           </form>
           <div className="mt-6 border-t border-slate-100 pt-5 text-center"><Link to="/forgot-password" className="text-sm font-medium text-slate-600 hover:text-slate-900">Forgot password?</Link></div>
           </section>
-        </main>
-        <footer className="text-center text-xs leading-5 text-slate-400">DestinLane Allied Services Pvt Ltd · Internal business system</footer>
-      </div>
+        <footer className="mt-6 text-center text-xs leading-5 text-slate-400">DestinLane Allied Services Pvt Ltd · Internal business system</footer>
+      </main>
     </div>
   );
 }

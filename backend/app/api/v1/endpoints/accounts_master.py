@@ -98,16 +98,17 @@ def insert(db, table, data):
 
 @router.post('/accounts/invoices')
 def create_invoice(payload:InvoiceCreate, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
-    data = payload.model_dump(exclude={'tax_mode'})
-    tax = (payload.subtotal * payload.tax_rate / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
-    cgst = (tax/2).quantize(Decimal('.01'), rounding=ROUND_HALF_UP) if payload.tax_mode=='INTRA' else Decimal(0)
-    data.update(cgst=cgst, sgst=tax-cgst if payload.tax_mode=='INTRA' else Decimal(0),
-                igst=tax if payload.tax_mode=='INTER' else Decimal(0), tax_amount=tax, total_amount=payload.subtotal+tax)
+    if not payload.tax_rate:
+        raise HTTPException(422,'Use recorded invoices and supply a tax treatment and legal basis.')
+    data = invoice_values(payload)
     return insert(db,'invoices',data)
 
 
 @router.patch('/accounts/invoices/{invoice_id}')
 def update_invoice(invoice_id:int, payload:InvoicePatch, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    db.execute(text('select id from invoices where id=:id for update'), {'id':invoice_id})
+    if db.scalar(text('select 1 from invoice_records where invoice_id=:id'), {'id':invoice_id}):
+        raise HTTPException(409,'Use the recorded invoice receipt workflow.')
     data = payload.model_dump(exclude_unset=True)
     if not data: raise HTTPException(400,'No editable fields supplied')
     sets = ', '.join(f'{key}=:{key}' for key in data)
@@ -122,3 +123,12 @@ def create_expense(payload:ExpenseCreate, db:Session=Depends(get_db), current_us
 @router.post('/accounts/bookkeeping')
 def create_bookkeeping_entry(payload:BookkeepingCreate, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     return insert(db,'bookkeeping_ledger',payload.model_dump())
+
+
+def invoice_values(payload):
+    data = payload.model_dump(include=set(InvoiceCreate.model_fields)-{'tax_mode'})
+    tax = (payload.subtotal * payload.tax_rate / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+    cgst = (tax/2).quantize(Decimal('.01'), rounding=ROUND_HALF_UP) if payload.tax_mode=='INTRA' else Decimal(0)
+    data.update(cgst=cgst, sgst=tax-cgst if payload.tax_mode=='INTRA' else Decimal(0),
+                igst=tax if payload.tax_mode=='INTER' else Decimal(0), tax_amount=tax, total_amount=payload.subtotal+tax)
+    return data

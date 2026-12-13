@@ -197,3 +197,24 @@ def test_database_url_password_separator_preserves_target(raw, monkeypatch):
     assert parsed.port == 5432
     assert parsed.database == 'postgres'
     assert parsed.query['sslmode'] == 'require'
+
+
+def test_profile_is_scoped_to_md_and_name(client, monkeypatch):
+    http, sessions = client
+    with sessions() as db:
+        account = db.query(User).filter_by(login_id='ADMIN-001').one()
+        account.full_name = 'DestinLane Administrator'
+        uid = account.id
+        db.commit()
+    response = http.post('/api/v1/auth/login', json={'login_id':'ADMIN-001','password':'test-password-before'})
+    headers = {'Authorization':'Bearer '+response.json()['access_token']}
+    data = {'previous_name':'Sandeep Chaudhary','full_name':'S. Chaudhary'}
+    path = '/api/v1/auth/me/profile'
+    monkeypatch.setattr(settings,'MD_ACCOUNTING_USER_ID',None)
+    assert http.patch(path, headers=headers,json=data).status_code == 403
+    monkeypatch.setattr(settings,'MD_ACCOUNTING_USER_ID',uid)
+    assert http.get('/api/v1/auth/me',headers=headers).json()['designation']=='Managing Director (MD)'
+    assert http.patch(path, headers=headers,json={**data,'role':'ADMIN'}).status_code==422
+    assert http.patch(path, headers=headers,json=data).status_code==200
+    assert http.patch(path, headers=headers,json=data).status_code==409
+    assert http.get('/api/v1/auth/me',headers=headers).json()['full_name']==data['full_name']

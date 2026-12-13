@@ -34,7 +34,7 @@ export function AuthProvider({children}){
     }finally{if(current===authVersion.current)setLoading(false);}
   },[]);
   const logout=useCallback(()=>{authVersion.current++;setLoading(false);localStorage.removeItem(TOKEN_KEY);setAuthError('');setUser(null);window.location.assign('/login');},[]);
-  const value=useMemo(()=>({user,loading,authError,login,logout,refreshUser}),[user,loading,authError,login,logout,refreshUser]);
+  const value=useMemo(()=>({user,loading,authError,login,logout,refreshUser,applyProfile:data=>setUser(prev=>prev?.id===data.id?{...prev,full_name:data.full_name}:prev)}),[user,loading,authError,login,logout,refreshUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 export function useAuth(){const value=useContext(AuthContext);if(!value)throw new Error('useAuth must be used inside AuthProvider');return value;}

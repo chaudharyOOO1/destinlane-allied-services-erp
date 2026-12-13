@@ -27,6 +27,8 @@ def list_corporate_compliances(db: Session = Depends(get_db), current_user=Depen
 
 @router.post("/corporate-compliances")
 def create_corporate_compliance(payload: dict, db: Session = Depends(get_db), current_user=Depends(require_hr_or_admin)):
+    if str(payload.get('compliance_type','')).strip().upper().startswith('GSTR'):
+        raise HTTPException(409,'Use the GST calendar for GST returns.')
     allowed=["compliance_type","period","due_date","filed_date","status","reference_number","notes"]
     data={k:v for k,v in payload.items() if k in allowed}
     if not data.get("compliance_type"): raise HTTPException(400,"compliance_type is required")
@@ -38,9 +40,14 @@ def create_corporate_compliance(payload: dict, db: Session = Depends(get_db), cu
 
 @router.patch("/corporate-compliances/{compliance_id}")
 def update_corporate_compliance(compliance_id: str, payload: dict, db: Session = Depends(get_db), current_user=Depends(require_hr_or_admin)):
+    if str(payload.get('compliance_type','')).strip().upper().startswith('GSTR'):
+        raise HTTPException(409,'Use the GST calendar for GST returns.')
     allowed=["compliance_type","period","due_date","filed_date","status","reference_number","notes"]
     data={k:v for k,v in payload.items() if k in allowed}; data["id"]=compliance_id
     if len(data)==1: raise HTTPException(400,"No editable fields supplied")
+    existing=db.scalar(text('select compliance_type from corporate_compliances where id=:id for update'),{'id':compliance_id})
+    if str(existing).strip().upper().startswith('GSTR'):
+        raise HTTPException(409,'Use the GST calendar for GST returns.')
     sets=", ".join(f"{k}=:{k}" for k in data if k!="id")
     row=db.execute(text(f"update corporate_compliances set {sets}, updated_at=now() where id=:id returning *"),data).mappings().first()
     if not row: raise HTTPException(404,"Compliance record not found")

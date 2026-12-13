@@ -1,4 +1,5 @@
 {
+  "crons": [{"path": "/api/v1/erp/scheduled-reminders", "schedule": "30 3 * * *"}],
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "frontend": {

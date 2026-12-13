@@ -40,7 +40,7 @@ def officers(db,client_id):
 
 
 def response(db,row,counts=True):
-    profile={**(row.profile or {}),'company_name':row.company_name,'gstin':row.gstin or row.gst_number or '',
+    profile={"category":"MONTHLY",**(row.profile or {}),'company_name':row.company_name,'gstin':row.gstin or row.gst_number or '',
              'billing_address':row.billing_address,'contact_person':row.contact_person,'contact_email':row.contact_email,
              'contact_phone':row.contact_phone,'branch':row.branch or '', 'branch_region':row.branch_region or '',
              'credit_terms_days':row.credit_terms_days,'portal_user_id':row.user_id,'is_active':row.is_active}
@@ -81,7 +81,7 @@ def validate_links(db,profile,row=None):
         if linked.first():raise HTTPException(409,'This portal account is already assigned to another client.')
     gst=db.query(Client).filter(func.upper(Client.gstin)==profile.gstin)
     if row:gst=gst.filter(Client.id!=row.id)
-    if gst.first():raise HTTPException(409,'A client with this GSTIN already exists.')
+    if profile.gstin and gst.first():raise HTTPException(409,'A client with this GSTIN already exists.')
 
 
 def save_values(row,profile):
@@ -89,7 +89,7 @@ def save_values(row,profile):
     for key in ['company_name','gstin','billing_address','contact_person','contact_email','contact_phone','branch','branch_region','credit_terms_days','is_active','registration_no','billing_cycle']:
         setattr(row,key,values[key])
     row.contract_start_date=profile.contract_start_date;row.contract_end_date=profile.contract_end_date
-    row.gst_number=profile.gstin;row.user_id=profile.portal_user_id;row.profile=values
+    row.gstin=row.gst_number=profile.gstin or None;row.user_id=profile.portal_user_id;row.profile=values
     row.updated_at=datetime.now(timezone.utc)
 
 

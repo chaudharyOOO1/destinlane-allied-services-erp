@@ -1,3 +1,4 @@
+import SalesRegister from '../components/SalesRegister';
 import { useState, useEffect, useCallback } from 'react';
 import MainLayout from '../layouts/MainLayout';
 import StatCard from '../components/StatCard';
@@ -212,6 +213,7 @@ export default function InvoicesView() {
         )}
       </div>
 
+      {can('finance.view')&&<SalesRegister clients={clients} onSave={loadData}/>}
       {loadError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{loadError} <button onClick={loadData} className="ml-2 underline" disabled={loading}>Retry</button></div>}
       {lookupWarning && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{lookupWarning} <button onClick={loadData} className="underline" disabled={loading}>Refresh</button></p>}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">

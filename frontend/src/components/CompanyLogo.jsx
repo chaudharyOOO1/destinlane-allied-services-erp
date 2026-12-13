@@ -7,6 +7,7 @@ const configuredLogo = import.meta.env.VITE_COMPANY_LOGO_URL || '';
 
 export default function CompanyLogo({
   compact = false,
+  textOnlyFallback = false,
   className = '',
   name = 'DestinLane',
   subtitle = 'Allied Services Pvt Ltd',
@@ -25,7 +26,7 @@ export default function CompanyLogo({
           alt={compact ? name : ''}
           onError={() => setFailedSource(logoUrl)}
         />
-      ) : (
+      ) : textOnlyFallback ? null : (
         <span
           className="company-wordmark-initials flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[11px] font-bold tracking-[0.08em]"
           aria-hidden={!compact}

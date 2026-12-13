@@ -2,7 +2,7 @@
 
 No seeds, browser-computed financial totals or MD journal access belong here.
 Every source query runs only after its module's effective view permission. Each
-section has its own savepoint so a missing/unavailable source cannot abort the
+section can retry independently so a missing/unavailable source cannot abort the
 other sections or masquerade as a genuine zero.
 """
 import logging
@@ -159,17 +159,24 @@ def build_dashboard(db, permissions: dict, as_of: date, generated_at: datetime):
         ('billing', access['billing.view'], _billing),
         ('compliance', access['compliance.view'], _compliance),
     )
-    sections = {}
-    for name, allowed, load in definitions:
-        if not allowed:
-            sections[name] = _restricted()
-            continue
-        try:
-            with db.begin_nested():
-                sections[name] = {'status': 'ready', **load(db, access, params)}
-        except SQLAlchemyError as exc:
-            # Do not log SQL, bound values, names or financial records.
-            logger.warning('Dashboard section unavailable: %s (%s)', name, type(exc).__name__)
-            sections[name] = {'status': 'error', 'message': 'This information could not be loaded. Refresh or open the source module.'}
+    sections = {name: _restricted() for name, allowed, _ in definitions if not allowed}
+    visible = [(name, load) for name, allowed, load in definitions if allowed]
+
+    def fetch(group):
+        # Publish only after the savepoint is released. All loaders are read-only.
+        with db.begin_nested():
+            rows = {name: {'status': 'ready', **load(db, access, params)}
+                    for name, load in group}
+        sections.update(rows)
+
+    try:
+        fetch(visible)
+    except SQLAlchemyError:
+        for name, load in visible:
+            try:
+                fetch([(name, load)])
+            except SQLAlchemyError as exc:
+                logger.warning('Dashboard section unavailable: %s (%s)', name, type(exc).__name__)
+                sections[name] = {'status': 'error', 'message': 'This information could not be loaded. Refresh or open the source module.'}
     return {'as_of': as_of, 'generated_at': generated_at, 'month': as_of.strftime('%Y-%m'),
             'month_label': as_of.strftime('%B %Y'), 'sections': sections}
