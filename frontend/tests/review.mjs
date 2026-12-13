@@ -20,6 +20,23 @@ try{
     const body=await page.evaluate(()=>document.body.innerText);
     console.log(path,body.includes(title));
     assert.ok(body.includes(title),body.slice(-220));
+    if(path==='billing'){
+      const sample=await browser.newPage();
+      await sample.setContent('<p>Invoice No: EX/123</p><p>Grand total INR 1,180.00</p>');
+      const bytes=await sample.pdf();
+      await sample.close();
+      for(const label of ['Record invoice or payment','Upload']){
+        await page.locator('text/'+label).setTimeout(4000).click();
+      }
+      await page.evaluate(data=>{
+        const transfer=new DataTransfer();
+        transfer.items.add(new File([new Uint8Array(data)],'example.pdf',{type:'application/pdf'}));
+        const field=document.querySelector('input[type=file]');
+        field.files=transfer.files;
+        field.dispatchEvent(new Event('change',{bubbles:true}));
+      },[...bytes]);
+      await page.waitForFunction(()=>document.body.innerText.includes('EX/123')&&document.body.innerText.includes('1,180.00'),{timeout:10000});
+    }
   }
   assert.deepEqual(issues,[]);
 }finally{await browser.close();await server.close();}

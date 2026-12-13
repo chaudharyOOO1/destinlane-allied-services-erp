@@ -1,3 +1,4 @@
+import {extractPdf} from '../utils/invoiceHints';
 import {useState} from 'react';
 import api from '../api/axios';
 import {useAccess} from '../context/AccessContext';
@@ -20,6 +21,20 @@ function Input({name,label,type='text',...props}){
 export default function SalesRegister({clients,onSave}){
   const {can}=useAccess();
   const [rows,setRows]=useState(null);
+  const [hints,setHints]=useState([]);
+  async function inspect(event){
+    const file=event.target.files[0];
+    setHints([]);setMessage('');
+    if(!file)return;
+    if(file.size>2097152){event.target.value='';setMessage('Choose a file up to 2 MiB.');return;}
+    if(file.type!=='application/pdf'){setMessage('Enter the details from the image manually.');return;}
+    setBusy(true);setMessage('Reading PDF text locally…');
+    try{
+      const fields=await extractPdf(file);
+      setHints(fields);setMessage(fields.length?'Check each suggestion against the original.':'No labelled fields detected. Enter details manually.');
+    }catch{setMessage('Unable to read this PDF. Enter the details manually.');}
+    finally{setBusy(false);}
+  }
   const [mode,setMode]=useState('GST');
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
@@ -49,7 +64,7 @@ export default function SalesRegister({clients,onSave}){
       data.billing_month=data.issue_date.slice(0,7);
       if(data.treatment!=='GST')data.tax_rate=0;
       const result=await api.post(path,data);
-      replace(result.data);form.reset();setMessage('Invoice recorded in operational accounts.');onSave();
+      replace(result.data);form.reset();setHints([]);setMessage('Invoice recorded in operational accounts.');onSave();
     });
   }
   async function download(row){
@@ -67,11 +82,15 @@ export default function SalesRegister({clients,onSave}){
     {message&&<p className="my-3 font-medium" role="status">{message}</p>}
     {rows&&<>
       {can('finance.create')&&clients.length>0&&<>
-        <div className="my-4 flex flex-wrap gap-2">{['GST','Without GST','Upload'].map(m=><button disabled={busy} key={m} className={m===mode?button:'rounded-lg border px-4 py-2'} onClick={()=>setMode(m)}>{m}</button>)}</div>
+        <div className="my-4 flex flex-wrap gap-2">{['GST','Without GST','Upload'].map(m=><button disabled={busy} key={m} className={m===mode?button:'rounded-lg border px-4 py-2'} onClick={()=>{setMode(m);setHints([]);setMessage('');}}>{m}</button>)}</div>
         <form key={mode} onSubmit={e=>submit(e,null)}>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {mode==='Upload'&&<><Input label="Original PDF, JPEG or PNG (2 MiB)" name="original" type="file" accept="application/pdf,image/png,image/jpeg"/>
+            {mode==='Upload'&&<><Input label="Original PDF, JPEG or PNG (2 MiB)" name="original" onChange={inspect} type="file" accept="application/pdf,image/png,image/jpeg"/>
               <label>Supplier tax<select className={field} value={gst?'GST':'None'} onChange={e=>setUploadedGST(e.target.value==='GST')}><option>GST</option><option>None</option></select></label></>}
+            {mode==='Upload'&&hints.length>0&&<div className="col-span-full rounded-lg bg-slate-50 p-4">
+              <h4 className="font-semibold">PDF suggestions · first three pages</h4>
+              <dl className="mt-2 grid gap-3 sm:grid-cols-3">{hints.map(([key,value])=><div key={key+value}><dt className="text-xs text-slate-500">{key}</dt><dd className="break-words">{value}</dd></div>)}</dl>
+            </div>}
             <label>Client<select className={field} required name="client_id"><option value="">Select client</option>{clients.filter(c=>c.is_active!==false).map(c=><option key={c.id} value={c.id}>{c.company_name} {c.gstin}</option>)}</select></label>
             <Input name="invoice_number" label="Invoice number"/>
             <Input name="issue_date" label="Issue date" type="date"/>
