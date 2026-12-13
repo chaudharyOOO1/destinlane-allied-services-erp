@@ -8,6 +8,7 @@ const API_BASE_URL = envApiUrl
 export { API_BASE_URL };
 
 const api = axios.create({ baseURL: API_BASE_URL, headers: { 'Content-Type': 'application/json' }, timeout: 20000 });
+if(import.meta.env.REVIEW_ONLY) api.defaults.adapter=async config=>(await import("./review")).default(config);
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);

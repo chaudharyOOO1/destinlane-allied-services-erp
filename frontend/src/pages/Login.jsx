@@ -39,6 +39,11 @@ export default function Login() {
             <p className="text-xs font-semibold uppercase tracking-[.16em] text-teal-800">Company workspace</p>
             <h1 id="login-title" className="mt-2 text-3xl font-semibold tracking-tight">Sign in</h1>
           </div>
+          {import.meta.env.REVIEW_ONLY&&<button className="mb-5 w-full rounded-lg bg-teal-800 p-3 font-semibold text-white" onClick={()=>{
+            localStorage.setItem('destinlane_access_token','disconnected-preview');
+            window.location.assign('/erp');
+          }}>Explore preview without signing in</button>}
+          <fieldset disabled={import.meta.env.REVIEW_ONLY}>
           <form onSubmit={submit} className="space-y-5" aria-busy={submitting}>
             <div>
               <label htmlFor="login-id" className="block text-sm font-medium text-slate-700 mb-1.5">Login ID</label>
@@ -54,8 +59,8 @@ export default function Login() {
             </div>
             {error && <div id="login-error" role="alert" className="flex gap-2 items-start rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700"><AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /><span>{typeof error === 'string' ? error : 'Unable to sign in. Check your details and try again.'}</span></div>}
             <button disabled={submitting} className="w-full h-11 rounded-xl bg-[#0b3956] text-white font-semibold text-sm hover:bg-slate-800 disabled:opacity-60 flex items-center justify-center gap-2">{submitting ? 'Signing in…' : <>Sign in <ArrowRight className="w-4 h-4" /></>}</button>
-          </form>
-          <div className="mt-6 border-t border-slate-100 pt-5 text-center"><Link to="/forgot-password" className="text-sm font-medium text-slate-600 hover:text-slate-900">Forgot password?</Link></div>
+          </form></fieldset>
+          {!import.meta.env.REVIEW_ONLY&&<div className="mt-6 border-t border-slate-100 pt-5 text-center"><Link to="/forgot-password" className="text-sm font-medium text-slate-600 hover:text-slate-900">Forgot password?</Link></div>}
           </section>
         <footer className="mt-6 text-center text-xs leading-5 text-slate-400">DestinLane Allied Services Pvt Ltd · Internal business system</footer>
       </main>

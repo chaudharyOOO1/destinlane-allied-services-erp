@@ -1,3 +1,4 @@
+import os
 import logging
 import re
 from uuid import uuid4
@@ -85,6 +86,8 @@ if settings.BACKEND_CORS_ORIGINS or settings.EMPLOYEE_NATIVE_ORIGINS:
 
 @app.middleware("http")
 async def security_headers(request, call_next):
+    if os.getenv("VERCEL_ENV") == "preview" and os.getenv("ERP_ISOLATED_QA") != "true" and request.url.path != "/health":
+        return JSONResponse(status_code=503, content={"detail":"Preview is disconnected from live services."})
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

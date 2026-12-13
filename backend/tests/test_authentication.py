@@ -218,3 +218,12 @@ def test_profile_is_scoped_to_md_and_name(client, monkeypatch):
     assert http.patch(path, headers=headers,json=data).status_code==200
     assert http.patch(path, headers=headers,json=data).status_code==409
     assert http.get('/api/v1/auth/me',headers=headers).json()['full_name']==data['full_name']
+
+
+def test_preview_disconnected(client,monkeypatch):
+    http,_=client
+    monkeypatch.setenv('VERCEL_ENV','preview')
+    monkeypatch.delenv('ERP_ISOLATED_QA',raising=False)
+    assert http.get('/api/v1/auth/me').status_code==503
+    assert http.post('/api/v1/auth/login',json={}).status_code==503
+    assert http.get('/health').status_code==200
