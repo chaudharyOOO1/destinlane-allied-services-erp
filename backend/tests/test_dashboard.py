@@ -200,7 +200,7 @@ def test_management_overview_uses_own_gate_and_never_grants_source_access(postgr
         account = User(login_id='TEST-MANAGEMENT',email='management@example.test',full_name='Management',
                        role=UserRole.OWNER,is_active=True,is_superuser=False,hashed_password=password)
         db.add(account); db.flush(); uid = account.id
-        for module in ('dashboard','employees','staff','sites','rosters','attendance','billing','finance','compliance'):
+        for module in ('dashboard','clients','employees','staff','sites','rosters','attendance','billing','finance','compliance'):
             db.execute(text("insert into user_permissions(user_id,permission_key,allowed) values(:id,:key,false)"),
                        {'id': uid, 'key': module+'.view'})
         db.commit()
@@ -218,6 +218,7 @@ def test_management_overview_uses_own_gate_and_never_grants_source_access(postgr
     assert response.status_code == 200, response.text
     result = response.json()
     assert all(section['status'] == 'restricted' for section in result['sections'].values())
+    assert not any('from clients' in q for q in queries)
     assert 'kpis' not in result and 'p_and_l' not in result
     for forbidden_source in ('from employees', 'from attendance', 'from shift_rosters', 'from invoices',
                              'from gst_itc_ledger', 'from salary_slips', 'from md_'):
@@ -226,3 +227,17 @@ def test_management_overview_uses_own_gate_and_never_grants_source_access(postgr
         db.execute(text("insert into user_permissions(user_id,permission_key,allowed) values(:id,'owner.view',false)"), {'id': uid})
         db.commit()
     assert http.get('/api/v1/owner/executive-summary', headers=headers).status_code == 403
+
+
+def test_active_client_map_only_exposes_name_and_pin(postgres_workflow):
+    http, sessions, _, _, _, _, _, client_id, *_ = postgres_workflow
+    headers = login(http)
+    with sessions() as db:
+        db.execute(text("update clients set profile=json_build_object('pincode','110001','notes','private') where id=:id"), {'id':client_id})
+        db.commit()
+        rows = get_dashboard(http, headers)['sections']['locations']['clients']
+        assert len(rows)==1 and set(rows[0])=={'company_name','pincode'}
+        assert rows[0]['pincode']=='110001'
+        db.execute(text("update clients set is_active=false where id=:id"), {'id':client_id})
+        db.commit()
+        assert get_dashboard(http, headers)['sections']['locations']['clients']==[]

@@ -100,3 +100,19 @@ test('a delayed expired-session response cannot revoke a new successful login',{
  assert.equal(await page.evaluate(()=>localStorage.getItem('destinlane_access_token')),'fresh-test-only-token');
  assert.equal(new URL(page.url()).pathname,'/erp');assert.ok(!(await page.$eval('body',el=>el.innerText)).includes('Connection interrupted'));
 }));
+
+test('authorized location map groups clients and moves the selected PIN',()=>fixture(async({page,state,text})=>{
+ state.permissions=[...state.permissions,'clients'];
+ state.snapshot.sections.locations={status:'ready',clients:[
+  {company_name:'Customer A',pincode:'110001'},
+  {company_name:'Customer B',pincode:'110001'},
+  {company_name:'Customer C',pincode:'248001'},
+  {company_name:'Customer D',pincode:''},
+ ]};
+ await page.goto(origin+'/erp');
+ await text('Customer A · Customer B');
+ await text('Missing or unknown PIN (1)');
+ assert.equal(await page.$$eval('button[aria-label^="PIN "]',nodes=>nodes.length),2);
+ await page.click('[aria-label^="PIN 248001"]');
+ await page.waitForSelector('[aria-label^="PIN 248001"][aria-pressed="true"]',{timeout:4000});
+}));
