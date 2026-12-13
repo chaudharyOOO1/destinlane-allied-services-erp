@@ -4,7 +4,7 @@
 
 ## Installing the approved logo
 
-The approved logo was supplied as a chat image during this work. The original image file was not available in the execution workspace at implementation time. Until that asset can be downloaded or attached as a usable file, the interface uses the wordmark fallback.
+The approved 3840 × 2160 PNG from upload cf75dd7 is bundled as `frontend/src/assets/destinlane-logo.png`. The original file and built asset have matching SHA-256 hashes. Chromium verified the mobile login, mobile and desktop headers, and invoice print layout.
 
 1. Obtain the original, approved PNG, WebP or SVG. Prefer a transparent background and a legible dark-on-light variant. Do not substitute a stock shield or redraw the trademark.
 2. Save the full wordmark as `frontend/src/assets/destinlane-logo.png` (or jpg, jpeg, webp). Keep one approved file. Vite bundles it automatically.
