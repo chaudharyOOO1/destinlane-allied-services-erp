@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import './company-branding.css';
 
-// Set this only to the company's approved logo asset. Until supplied, use an
-// honest text wordmark rather than a stock icon that could imply an official logo.
-const configuredLogo = import.meta.env.VITE_COMPANY_LOGO_URL || '';
+// Bundle the approved artwork under a versioned URL when supplied.
+const artwork = import.meta.glob('../assets/destinlane-logo.{png,jpg,jpeg,webp}', {
+  eager: true, query: '?url', import: 'default',
+});
+const configuredLogo = Object.values(artwork)[0] || import.meta.env.VITE_COMPANY_LOGO_URL || '';
 
 export default function CompanyLogo({
   compact = false,
@@ -12,7 +14,7 @@ export default function CompanyLogo({
   name = 'DestinLane',
   subtitle = 'Allied Services Pvt Ltd',
   logoUrl = configuredLogo,
-  imageClassName = '',
+  imageClassName = 'h-full w-auto',
 }) {
   const [failedSource, setFailedSource] = useState(null);
   const showImage = Boolean(logoUrl && failedSource !== logoUrl);
@@ -21,9 +23,9 @@ export default function CompanyLogo({
     <div className={`company-logo flex min-w-0 items-center gap-3 ${className}`}>
       {showImage ? (
         <img
-          className={`company-logo-image h-10 w-auto max-w-32 shrink-0 object-contain ${imageClassName}`}
+          className={`company-logo-image max-w-full object-contain ${imageClassName}`}
           src={logoUrl}
-          alt={compact ? name : ''}
+          alt={name}
           onError={() => setFailedSource(logoUrl)}
         />
       ) : textOnlyFallback ? null : (
@@ -34,7 +36,7 @@ export default function CompanyLogo({
           aria-label={compact ? name : undefined}
         >DAS</span>
       )}
-      {!compact && (
+      {!compact && (!showImage || !subtitle) && (
         <div className="min-w-0">
           <p className="company-wordmark-name text-sm font-bold leading-tight tracking-tight text-slate-900">{name}</p>
           {subtitle && <p className="company-wordmark-subtitle mt-1 text-[11px] font-medium leading-tight text-slate-500">{subtitle}</p>}

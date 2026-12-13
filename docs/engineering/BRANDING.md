@@ -7,8 +7,8 @@
 The approved logo was supplied as a chat image during this work. The original image file was not available in the execution workspace at implementation time. Until that asset can be downloaded or attached as a usable file, the interface uses the wordmark fallback.
 
 1. Obtain the original, approved PNG, WebP or SVG. Prefer a transparent background and a legible dark-on-light variant. Do not substitute a stock shield or redraw the trademark.
-2. Save it in `frontend/public/company-logo.png` (or the correct extension for the supplied file).
-3. Set `VITE_COMPANY_LOGO_URL=/company-logo.png` in the frontend build environment, then rebuild and deploy. This is a public asset path, not a credential. An approved HTTPS logo URL also works, subject to its server availability and browser access policy.
+2. Save the full wordmark as `frontend/src/assets/destinlane-logo.png` (or jpg, jpeg, webp). Keep one approved file. Vite bundles it automatically.
+3. When no bundled file is available, `VITE_COMPANY_LOGO_URL` can point to an approved public logo URL. Never use an expiring private URL.
 4. Replace `frontend/public/favicon.svg` with a suitable approved small-icon asset if provided. The current DAS text icon deliberately replaces the unrelated Vite template icon.
 5. Check the login, expanded and collapsed sidebar, narrow mobile layout and printed invoice. Ensure the image is not stretched or clipped. A failed image must leave the company name readable.
 

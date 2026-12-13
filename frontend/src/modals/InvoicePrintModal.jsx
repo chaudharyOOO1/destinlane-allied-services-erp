@@ -23,7 +23,7 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
       <article className="invoice-print-sheet space-y-6 rounded-lg p-2 text-xs sm:p-4" aria-label={`Invoice ${invoice.invoice_number}`}>
         <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 sm:flex-row">
           <div className="max-w-md space-y-3">
-            <CompanyLogo name={company.legal_name} subtitle="" />
+            <CompanyLogo name={company.legal_name} subtitle="" className="flex-col items-start" imageClassName="h-auto w-40" />
             {address && <p className="leading-5 text-slate-600">{address}</p>}
             {company.gstin && <p className="text-slate-600">GSTIN: {company.gstin}</p>}
             {contact && <p className="break-words text-slate-500">{contact}</p>}
