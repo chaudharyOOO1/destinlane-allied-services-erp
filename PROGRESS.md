@@ -1,5 +1,7 @@
 # Fortellus Enterprise ERP — Implementation Progress
 
+[Phase 1 changelog and validation](docs/engineering/PHASE_1.md)
+
 Last updated: 2026-09-26
 Active roadmap: Master Implementation Plan v2.0
 
