@@ -1,3 +1,4 @@
+import {lazy,Suspense} from 'react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ArrowRight, RefreshCw, CalendarDays, AlertCircle, ArrowUpRight, CheckCircle2} from 'lucide-react';
@@ -9,6 +10,7 @@ import {formatCurrency, formatDate} from '../utils/helpers';
 import {roleLabel} from '../utils/roleLabels';
 import api from '../api/axios';
 
+const ClientMap=lazy(()=>import('../components/ClientMap'));
 const workspaces = [
   ['People', [['/employees','Employee master','Records, joining and approvals'],['/staff','Staff master','Internal staff and ERP access'],['/personnel','Recruitment','Applicants and onboarding']]],
   ['Operations', [['/clients','Clients','Client records and contacts'],['/sites','Sites','Locations and staffing requirements'],['/contracts','Contracts & rates','Service terms and effective rates'],['/rosters','Rosters','Deployment and shift planning'],['/attendance','Attendance','Daily records and corrections']]],
@@ -68,6 +70,7 @@ export default function Dashboard({endpoint='/erp/dashboard',title='Business ove
       {canPage('/billing')&&<Panel title="Finance summary" subtitle={snapshot?.month_label||'Current month'}><SectionState section={billing} loading={loading}><dl className="space-y-4 px-5 py-5">{[['Issued invoice value',billing?.issued_amount],['Invoices not marked paid¹',billing?.unpaid_invoice_face_value],['Output GST invoiced',billing?.output_gst],...(billing?.access?.itc?[['Reconciled / approved ITC',billing?.eligible_itc],['GST difference estimate',billing?.net_gst_estimate]]:[])].map(([label,value])=><div key={label} className="flex items-start justify-between gap-4 text-sm"><dt className="text-slate-600">{label}</dt><dd className="shrink-0 font-medium tabular-nums text-slate-900">{formatCurrency(value)}</dd></div>)}</dl><div className="space-y-2 border-t border-slate-100 px-5 py-4 text-xs leading-5 text-slate-500"><p>¹ Full invoice values across all periods based on recorded status, not an allocated receivables balance.</p><p>{billing?.collection_note}</p><p>{billing?.tax_note}</p></div></SectionState></Panel>}
       {canPage('/attendance')&&<Panel title="Attendance today" to="/attendance"><SectionState section={attendance} loading={loading}><dl className="grid grid-cols-2 gap-4 p-5">{[['Present / late / half day',attendance?.present],['Absent',attendance?.absent],['On leave',attendance?.leave],['Open check-ins',attendance?.checked_in]].map(([label,value])=><div key={label}><dt className="text-xs leading-5 text-slate-500">{label}</dt><dd className="mt-1 text-xl font-semibold text-slate-900">{value}</dd></div>)}</dl><p className="border-t border-slate-100 px-5 py-3 text-xs leading-5 text-slate-500">Recorded attendance only. Missing entries are not assumed present.</p></SectionState></Panel>}
     </aside></div>
+    {canPage('/clients')&&ready(sections.locations)&&<Suspense fallback={null}><ClientMap clients={sections.locations.clients}/></Suspense>}
     <Panel title="Your workspaces" subtitle="Available modules based on your role and permissions"><div className="grid gap-6 p-5 sm:grid-cols-2 xl:grid-cols-4">{visibleWorkspaces.map(([group,items])=><section key={group} className="min-w-0"><h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{group}</h3><ul className="space-y-1">{items.map(([path,label,description])=><li key={path}><Link to={path} className="group flex items-center justify-between gap-2 rounded-lg py-2 hover:bg-slate-50"><span><span className="block text-sm font-medium text-slate-800 group-hover:text-[#0b2f4a]">{label}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span></span><ArrowUpRight size={14} className="shrink-0 text-slate-400"/></Link></li>)}</ul></section>)}</div></Panel>
     {snapshot&&<p className="text-xs leading-5 text-slate-500">Updated {new Date(snapshot.generated_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. Operational records are shown only for modules you can access. Company Money maintains the separate posted books for the designated MD.</p>}
   </div></MainLayout>;

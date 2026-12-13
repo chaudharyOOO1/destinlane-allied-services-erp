@@ -1,3 +1,4 @@
+import IndiaMap from '../components/IndiaMap';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LockKeyhole, ArrowRight, AlertCircle } from 'lucide-react';
@@ -32,7 +33,13 @@ export default function Login() {
   return (
     <div className="min-h-dvh grid place-items-center px-4 py-10 text-slate-900"
       style={{background:'radial-gradient(ellipse at 10% 5%, #155372, transparent 56%), linear-gradient(135deg,#092b44 35%,#051626)'}}>
-      <main className="w-full max-w-[440px]">
+      <main className="grid w-full max-w-6xl items-center gap-10 md:grid-cols-[1fr_minmax(350px,440px)] lg:gap-20">
+        <div className="order-last px-4 text-center md:order-first">
+          <h2 className="mb-5 text-xs font-semibold uppercase tracking-[.25em] text-[#ffdb97]">DestinLane · India</h2>
+          <IndiaMap/>
+          <p className="mt-5 text-sm text-slate-200">Sign in to view authorized client locations by PIN code.</p>
+        </div>
+        <div className="mx-auto w-full max-w-[440px]">
         <section className="rounded-3xl bg-white px-6 py-9 shadow-2xl sm:px-10 sm:py-11" aria-labelledby="login-title">
           <CompanyLogo textOnlyFallback className="justify-center text-center" imageClassName="h-auto w-60" />
           <div className="my-6 border-t border-[#e6cd99] pt-6">
@@ -63,6 +70,7 @@ export default function Login() {
           {!import.meta.env.REVIEW_ONLY&&<div className="mt-6 border-t border-slate-100 pt-5 text-center"><Link to="/forgot-password" className="text-sm font-medium text-slate-600 hover:text-slate-900">Forgot password?</Link></div>}
           </section>
         <footer className="mt-6 text-center text-xs leading-5 text-slate-400">DestinLane Allied Services Pvt Ltd · Internal business system</footer>
+        </div>
       </main>
     </div>
   );

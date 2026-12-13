@@ -33,6 +33,11 @@ def _restricted():
     return {'status': 'restricted', 'message': 'This information requires access to its source module.'}
 
 
+def _client_locations(db, access, params):
+    return {'clients': _rows(db, '''select company_name,profile->>'pincode' as pincode
+        from clients where is_active order by company_name''', params)}
+
+
 def _workforce(db, access, params):
     result = {'employee_total': None, 'employee_active': None, 'staff_total': None, 'staff_active': None,
               'access': {'employees': access['employees.view'], 'staff': access['staff.view']}}
@@ -145,7 +150,7 @@ def _compliance(db, access, params):
 def build_dashboard(db, permissions: dict, as_of: date, generated_at: datetime):
     access = {key: bool(permissions.get(key)) for key in (
         'employees.view', 'staff.view', 'sites.view', 'rosters.view',
-        'attendance.view', 'billing.view', 'finance.view', 'compliance.view')}
+        'attendance.view', 'billing.view', 'finance.view', 'compliance.view', 'clients.view')}
     india = ZoneInfo('Asia/Kolkata')
     params = {'as_of': as_of, 'month_start': as_of.replace(day=1),
               'period_start': datetime.combine(as_of.replace(day=1), time.min, india),
@@ -153,6 +158,7 @@ def build_dashboard(db, permissions: dict, as_of: date, generated_at: datetime):
               'week_end': as_of + timedelta(days=7),
               'cutoff': as_of + timedelta(days=30)}
     definitions = (
+        ('locations', access['clients.view'], _client_locations),
         ('workforce', access['employees.view'] or access['staff.view'], _workforce),
         ('deployment', access['sites.view'] and access['rosters.view'], _deployment),
         ('attendance', access['attendance.view'], _attendance),

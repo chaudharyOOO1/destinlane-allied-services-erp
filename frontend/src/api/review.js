@@ -12,10 +12,11 @@ export default async function review(config){
     '/users/':[user],
     '/erp/company/profile':{display_name:'DestinLane',legal_name:'DestinLane Allied Services Pvt Ltd'},
     '/erp/dashboard':{as_of:now.slice(0,10),generated_at:now,sections:{
+      locations:{status:'ready',clients:[{company_name:'Example client · preview only',pincode:'110001'}]},
       billing:{status:'ready',issued_amount:0,issued_count:0,output_gst:0,unpaid_invoice_face_value:0,recent_invoices:[]},
       compliance:{status:'ready',overdue_corporate:0,reminders:[]}
     }},
-    '/erp/clients':[{id:1,company_name:'Example client · preview only',category:'ONE_TIME',branch_region:'DELHI_NCR',is_active:true,site_count:0,active_contract_count:0,renewal_status:'NORMAL'}],
+    '/erp/clients':[{id:1,company_name:'Example client · preview only',pincode:'110001',category:'ONE_TIME',branch_region:'DELHI_NCR',is_active:true,site_count:0,active_contract_count:0,renewal_status:'NORMAL'}],
     '/erp/clients/options':{branches:[],staff:[],portal_accounts:[]},
     '/erp/billing/invoices':[],
     '/erp/accounts/recorded-invoices':[],

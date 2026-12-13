@@ -33,3 +33,14 @@
 5. GST portal sync requires authorized GSTN access or a contracted GST Suvidha Provider, taxpayer consent, sandbox credentials and provider-specific scope and pricing. Official ecosystem page was unreachable during review. Confirm access and pricing before integration. No portal scraping, filing, status sync or payments.
 6. Verify official sender and test recipient consent. Configure server-only ERP_SMTP_HOST, ERP_SMTP_FROM, ERP_SMTP_USER, ERP_SMTP_PASSWORD, CRON_SECRET (at least 32 random characters) and ERP_EMAIL_ENABLED=true only after approval. Verify port 465 TLS, sender policy, job duration, acceptance, bounces, duplicates, retries and scheduler monitoring. Pending features include test-send UI, custom reminders, payroll, PF/ESI, renewal sources, complete in-app history and automatic retry scheduling.
 7. Rerun all tests, protected QA workflows and production-like latency checks. Get explicit MD approval before merge or production deployment. Verify anonymous denials, access grants, dashboard, posting and scheduled jobs after release. On incident disable mail, freeze financial writes and revert application code while retaining new tables and evidence. Reconcile intervening receipts before allowing legacy edits. Restore from verified backup only under an approved recovery procedure.
+
+## India map update
+
+The desktop login places the map to the left of the sign-in card. On narrow screens the form comes first. The public view contains no business data. Dashboard and management read active client names and billing PINs in one additional query gated by clients.view (19 statements on the local owner benchmark). Client Master reuses the authorized directory and merges confirmed writes immediately. Reopen or refresh the dashboard for changes made elsewhere. This requires no schema changes, paid API or external address lookup.
+
+The map groups clients sharing a PIN. Missing and unmatched PINs stay in a separate list. Positions approximate billing areas and cannot identify a deployment site. The disconnected preview permits temporary PIN testing only.
+
+Data credits under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) as of 13 December 2026
+
+- [DataMeet India community state boundaries](https://github.com/datameet/maps/tree/master/States), Admin2.shp simplified with GDAL at 0.035 degrees. The SVG uses x = (longitude − 67) × 18.5 and y = (38 − latitude) × 20. Review current official boundaries and display requirements before production.
+- [GeoNames India postal data](https://download.geonames.org/export/zip/IN.zip), 19,238 six-digit codes, median latitude and longitude by PIN rounded to three decimals. Review anomalous estimates against verified postal data before operational use.

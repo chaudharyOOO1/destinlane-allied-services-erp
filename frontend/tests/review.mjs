@@ -12,11 +12,22 @@ try{
   await page.setViewport({width:375,height:812});
   await page.goto(base+'/login',{waitUntil:'networkidle0'});
   assert.ok(await page.$('fieldset[disabled]'));
+  await page.waitForSelector('img[alt="Map of India"]');
+  assert.equal(await page.$('[aria-label^="PIN "]'),null);
   await page.click('section > button');
   await page.waitForSelector('aside',{timeout:5000});
   await page.setViewport({width:1366,height:900});
   for(const [path,title] of [['erp','Business overview'],['billing','Record invoice or payment'],['compliance','GST compliance'],['clients','Example client'],['users','Sandeep']]){
     await page.goto(base+'/'+path,{waitUntil:'networkidle0'});
+    if(['erp','clients'].includes(path)){
+      await page.waitForSelector('[aria-label^="PIN 110001"]',{timeout:5000});
+    }
+    if(path==='clients'){
+      await page.type('input[placeholder="248001"]','248001');
+      await page.waitForSelector('[aria-label^="PIN 248001"][aria-pressed="true"]',{timeout:3000});
+      await page.click('[aria-label^="PIN 110001"]');
+      await page.waitForSelector('[aria-label^="PIN 110001"][aria-pressed="true"]',{timeout:3000});
+    }
     const body=await page.evaluate(()=>document.body.innerText);
     console.log(path,body.includes(title));
     assert.ok(body.includes(title),body.slice(-220));
