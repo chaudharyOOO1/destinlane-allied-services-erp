@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/release-odc.mjs",
+    "build": "vite build",
     "lint": "oxlint",
     "test:module-workflows": "bash scripts/test-browser.sh module-workflows",
     "test:dashboard": "bash scripts/test-browser.sh dashboard",
@@ -30,7 +30,6 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",
     "oxlint": "^1.75.0",
-    "postgres": "3.4.7",
     "puppeteer-core": "^25.9.0",
     "vite": "^8.2.0"
   }
