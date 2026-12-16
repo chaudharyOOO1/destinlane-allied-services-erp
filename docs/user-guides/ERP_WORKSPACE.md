@@ -43,10 +43,12 @@ Open **Billing & Invoices → ODC invoice**. Select the client and acting branch
 
 For example, 5 people at ₹800 on day one and 7 people at ₹800 on day two give 12 person-days and ₹9,600 before GST. Select GST treatment, save one draft and choose **View / print invoice**. No names, contracts, sites or employee records are required. For separate events with identical dates, counts and rates, give each event a distinct description.
 
-### Previously saved ODC jobs
+### Saved ODC rates and actual deployment
 
-For the optional named job workflow, in **Contracts & Rates**, choose **Add contract** and set **Scope of work type** to **ODC**. Select the client and verify the acting branch. Enter the service date, number of people and one name per line. You can save an incomplete list as a draft. When the count matches the names, select **Active** and save. Enter the rate per person now or at billing. Use a separate job for each day. No employee, site roster, attendance or payroll record is created.
+In **Contracts & Rates → Add contract**, select **ODC · per-person rate**. Choose the client and branch, set the agreed rate per person, select **Active** and save. Dates, planned count and planned names are optional. Planned entries do not determine the invoice.
 
-Open **Billing & Invoices → ODC invoice → Use a saved ODC job**. Select the job, confirm the rate and GST, and choose whether to print personnel names. Names stay off the invoice by default. Save the draft and choose **View / print invoice**. Each job can generate one draft. Verify the names, date and price first because invoiced jobs are locked.
+In **Billing & Invoices → ODC invoice**, select the client and the saved **ODC rate**. Confirm the branch and enter each day's actual count. Expand **Names for day** to enter any available names, one per line. Names can be fewer than the count. A contract can be reused on new dates. Each service date can be billed once for the same contract. Review the counts and names before saving.
+
+Choose **View / print invoice** on the saved draft or the printer icon on an invoice. The standard invoice shows the billed quantities, rates, totals and amount in words. Choose **Deployment summary** for a separate printable day-by-day list of personnel. Names entered in the daily name fields appear only on this summary. Keep personal information out of the work description because it prints on the invoice.
 
 For unrelated work use **Manual invoice**. Select a client and optionally a site. Enter a unique reference, service date, description, quantity, unit rate and GST. For a lump sum enter quantity 1. Review other invoices for the same work before saving. Due dates use the server's saved credit terms. A draft does not record payment.

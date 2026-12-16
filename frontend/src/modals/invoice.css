@@ -1,0 +1,20 @@
+.das-document { font: 10.5pt/1.45 Arial,sans-serif; color:#121921; padding:1rem; overflow-wrap:anywhere }
+.das-document header { display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:right; font-size:8pt; padding-bottom:6px; border-bottom:2px solid #c39228 }
+.das-document header b,.das-document h1,.das-document h2 { color:#133354; font-weight:700 }
+.das-document header b { font-size:11pt }
+.das-document h1 { text-align:center; font-size:15pt; text-transform:uppercase; letter-spacing:.26em; margin:1em 0 }
+.das-document section { margin:1em 0 }
+.das-document h2 { letter-spacing:.15em; text-transform:uppercase; padding-bottom:4px; margin:12px 0 4px; border-bottom:1px solid #c39228 }
+.das-document table { width:100%; border-collapse:collapse; font-size:9pt }
+.das-document th,.das-document td { padding:7px 5px; border:1px solid #b0becc; vertical-align:top; text-align:left }
+.das-document th { color:white; background:#153353; font-size:8.5pt; vertical-align:middle }
+.das-document table:not(.table-fixed) :is(th,td):nth-last-child(-n+2) { text-align:right; width:16%; }
+.das-document table:not(.table-fixed) :is(th,td):nth-child(2):not(tfoot td) { width:32% }
+.das-document tfoot { background:#eef3f8; font-weight:bold }
+.das-document footer { text-align:center; font-size:8pt; color:#606970; padding-top:3em }
+@media print {
+  @page { size:A4; margin:0 }
+  .invoice-print-sheet.das-document { padding:12mm 16mm!important; print-color-adjust:exact; -webkit-print-color-adjust:exact; min-height:293mm; display:flex; flex-direction:column }
+  .das-document footer { margin-top:auto }
+  .das-document header,.das-document section:not(:has(table)),.das-document footer { break-inside:avoid }
+}

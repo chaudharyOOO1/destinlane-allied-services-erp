@@ -126,12 +126,37 @@ def create_invoice(payload:InvoiceCreate, db:Session=Depends(get_db), current_us
     return save_invoice(db, payload, data)
 
 
-def save_invoice(db, payload, data):
+def save_invoice(db, payload, data, days=None, contract_id=None):
     tax = (payload.subtotal * payload.tax_rate / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
     cgst = (tax/2).quantize(Decimal('.01'), rounding=ROUND_HALF_UP) if payload.tax_mode=='INTRA' else Decimal(0)
     data.update(cgst=cgst, sgst=tax-cgst if payload.tax_mode=='INTRA' else Decimal(0),
                 igst=tax if payload.tax_mode=='INTER' else Decimal(0), tax_amount=tax, total_amount=payload.subtotal+tax)
-    return insert(db,'invoices',data)
+    if days is None:
+        return insert(db,'invoices',data)
+    # The draft and its private deployment breakdown must commit together.
+    columns = ', '.join(data)
+    binds = ', '.join(':'+key for key in data)
+    try:
+        row = dict(db.execute(text(f'insert into invoices ({columns}) values ({binds}) returning *'), data).mappings().one())
+        db.execute(text('''insert into odc_invoice_days(invoice_id,contract_id,service_day,headcount,rate,names)
+                        values (:id,:contract,:day,:count,:rate,cast(:names as jsonb))'''),
+                   [dict(id=row['id'],contract=contract_id,day=d.day,count=d.headcount,rate=d.rate,
+                         names=json.dumps(d.names)) for d in days])
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,'This invoice or a selected contract date has already been billed.') from None
+    row['odc_days'] = [d.model_dump(mode='json',exclude={'names'}) for d in days]
+    return row
+
+
+@router.get('/billing/odc/{invoice_id}/summary')
+def deployment_summary(invoice_id:int, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    rows = db.execute(text('''select service_day as day,headcount,names from odc_invoice_days
+                             where invoice_id=:id order by service_day'''),{'id':invoice_id}).mappings().all()
+    if not rows:
+        raise HTTPException(404,'No deployment summary for this invoice.')
+    return [dict(r) for r in rows]
 
 
 @router.patch('/accounts/invoices/{invoice_id}')
@@ -175,8 +200,9 @@ def direct_options(db:Session=Depends(get_db), current_user=Depends(require_acco
         work = (job.profile or {}).get('odc')
         if work:
             jobs.append({'id':job.id, 'client_id':job.client_id, 'version':job.version,
-                         'reference':job.contract_number, 'date':job.contract_start_date,
-                         'branch':work['branch'], 'quantity':work['headcount'], 'rate':work.get('rate'),
+                         'reference':job.contract_number, 'date':job.contract_start_date, 'end':job.contract_end_date,
+                         'scope':job.profile.get('scope_of_work','')[:500],
+                         'branch':work['branch'], 'quantity':work.get('headcount'), 'rate':work.get('rate'),
                          'credit_terms_days':job.credit_terms_days})
     billed = {num for num, in db.query(Invoice.invoice_number).filter(Invoice.invoice_number.like('ODC-%'))}
     return {'jobs':[j for j in jobs if f"ODC-{j['id']}" not in billed],
@@ -199,6 +225,9 @@ def direct_invoice(payload:DirectDraft, db:Session=Depends(get_db), current_user
         if payload.version != job.version:
             raise HTTPException(409, 'Job changed. Reopen the form to review the current details.')
         work = OdcWork.model_validate(job.profile['odc'])
+        if not work.headcount or not job.contract_start_date or db.execute(
+                text('select 1 from odc_invoice_days where contract_id=:id limit 1'),{'id':job.id}).scalar():
+            raise HTTPException(409, 'Use the daily ODC form to enter actual numbers.')
         branch, quantity, day = work.branch, work.headcount, job.contract_start_date
         rate = work.rate or rate
         days = job.credit_terms_days if job.credit_terms_days is not None else days
@@ -244,12 +273,22 @@ def direct_invoice(payload:DirectDraft, db:Session=Depends(get_db), current_user
 
 
 class OdcDay(Command):
+    names: list[str] = Field(default_factory=list, max_length=10000)
+
+    @model_validator(mode='after')
+    def validate_names(self):
+        if len(self.names)>self.headcount or any(not n or len(n)>120 or not n.isprintable() for n in self.names):
+            raise ValueError('Enter at most one name per person, up to 120 characters each.')
+        return self
+
     day: date
     headcount: int = Field(strict=True, ge=1, le=10000)
     rate: Money = Field(gt=0)
 
 
 class DailyOdcDraft(Command):
+    contract_id: int | None = Field(default=None,gt=0,le=2147483647)
+    version: int | None = Field(default=None,gt=0)
     client_id: int = Field(gt=0, le=2147483647)
     branch: str = Field(min_length=1, max_length=100)
     days: list[OdcDay] = Field(min_length=1, max_length=366)
@@ -275,6 +314,20 @@ def daily_odc_invoice(payload: DailyOdcDraft, db: Session = Depends(get_db),
         raise HTTPException(422, 'Select an active acting branch.')
     days = sorted(payload.days, key=lambda row: row.day)
     start, end = days[0].day, days[-1].day
+    terms = client.credit_terms_days
+    if payload.contract_id:
+        job = db.query(ClientContract).filter_by(id=payload.contract_id,client_id=client.id).with_for_update().first()
+        if not job or job.status not in ('ACTIVE','RENEWED') or not (job.profile or {}).get('odc'):
+            raise HTTPException(422,'Select an active ODC rate for this client.')
+        work = OdcWork.model_validate(job.profile['odc'])
+        if job.version != payload.version or work.branch != payload.branch:
+            raise HTTPException(409,'Contract changed. Reload the rate before billing.')
+        if db.query(Invoice.id).filter_by(invoice_number=f'ODC-{job.id}').first():
+            raise HTTPException(409,'This legacy job has already been billed.')
+        if work.rate and any(r.rate != work.rate for r in days):
+            raise HTTPException(422,'Use the saved per-person rate for this contract.')
+        if job.credit_terms_days is not None:
+            terms = job.credit_terms_days
     subtotal = sum(row.headcount * row.rate for row in days)
     if subtotal > 99999999:
         raise HTTPException(422, 'The combined subtotal exceeds the invoice limit.')
@@ -282,10 +335,11 @@ def daily_odc_invoice(payload: DailyOdcDraft, db: Session = Depends(get_db),
     # A retry (including a reordered list) must hit the same unique invoice number.
     key = [client.id, payload.branch, payload.description.casefold(),
            [(r.day.isoformat(), r.headcount, f'{r.rate:.2f}') for r in days]]
+    if payload.contract_id:
+        key.append(payload.contract_id)
     digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16].upper()
     number = f'ODC-{start:%Y%m%d}-{digest}'
     issued = business_date()
-    terms = client.credit_terms_days
     due = issued + timedelta(days=terms) if terms is not None else max(issued, end)
     invoice = InvoiceCreate(client_id=client.id, invoice_number=number, billing_month=start.strftime('%Y-%m'),
                             issue_date=issued, due_date=due, subtotal=subtotal,
@@ -297,4 +351,11 @@ def daily_odc_invoice(payload: DailyOdcDraft, db: Session = Depends(get_db),
     lines.append(f'Total person-days: {sum(r.headcount for r in days)}')
     data = invoice.model_dump(exclude={'tax_mode'})
     data.update(billing_branch=payload.branch, service_start=start, service_end=end, notes='\n'.join(lines))
-    return save_invoice(db, invoice, data)
+    return save_invoice(db, invoice, data, days, payload.contract_id)
+
+
+@router.get('/billing/issuer')
+def invoice_issuer(db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    company = db.get(CompanySettings, 1)
+    profile = company.profile if company else {}
+    return {field:profile.get(field,'') for field in ('cin','pan')}

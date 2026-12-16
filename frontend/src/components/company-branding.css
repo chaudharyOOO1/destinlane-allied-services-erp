@@ -41,6 +41,11 @@
     box-shadow: none !important;
   }
   .invoice-print-sheet table { break-inside: avoid; }
-  .invoice-print-sheet * { color: #000 !important; }
   .invoice-print-sheet .company-wordmark-initials { border-color: #0f172a; color: #0f172a; background: #fff; }
+}
+@media print {
+  .invoice-print-sheet table.odc-lines { break-inside: auto; }
+  .invoice-print-sheet .odc-lines tr { break-inside: avoid; }
+  .invoice-print-sheet .odc-lines tfoot { display: table-row-group; }
+  .invoice-print-sheet .odc-lines thead tr { background: #eef2f7; }
 }

@@ -261,16 +261,16 @@ test('ODC scope saves two names and a day without staff or roster selection', as
     await page.select('#scope-of-work-type','ODC');
     await page.select('#client','1');
     await page.select('#status','ACTIVE');
-    await page.type('#number-of-people','2');
+    await page.type('[id^=planned-headcount]','2');
     await page.type('textarea','Local A\nLocal B');
-    await page.$eval('#service-date',el=>{
+    await page.$eval('[id^=suggested-first-date]',el=>{
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'2026-10-22');
       el.dispatchEvent(new Event('input',{bubbles:true}));
     });
     await button(page,'Save record');
     await page.waitForFunction(()=>document.body.innerText.includes('Contract saved.'),{timeout:5000});
     assert.deepEqual(submitted.odc,{headcount:2,names:['Local A','Local B'],rate:null,branch:'DDN'});
-    assert.equal(submitted.contract_start_date,submitted.contract_end_date);
+    assert.equal(submitted.contract_end_date,null);
   } finally {await browser.close();}
 });
 
@@ -284,7 +284,7 @@ for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printa
       if(path==='/erp/billing/branches')return {data:[{code:'DDN',name:'Dehradun'}]};
       if(path==='/erp/clients')return {data:[{id:1,company_name:'Test Hotel',branch:'DDN'}]};
       if(path==='/erp/billing/direct-options')return {data:{sites:[],jobs:[{id:5,version:2,client_id:1,branch:'DDN',quantity:2,rate:'100',date:'2026-10-22',reference:'JOB5'}]}};
-      if(path==='/erp/billing/direct'){
+      if(path==='/erp/billing/direct'||path==='/erp/billing/odc'){
         data=JSON.parse(req.postData());
         return {data:{id:7,client_id:1,billing_branch:'DDN',invoice_number:'LOCAL-5',status:'DRAFT',subtotal:200,total_amount:200,tax_amount:0,issue_date:'2026-10-22',due_date:'2026-10-22',billing_month:'2026-10'}};
       }
@@ -292,9 +292,10 @@ for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printa
     await page.goto(origin+'/billing');
     await button(page,mode+' invoice');
     if(mode==='ODC'){
-      await button(page,'Use a saved ODC job');
-      await page.waitForSelector('#odc-job');
-      await page.select('#odc-job','5');
+      await page.select('#client','1');
+      await page.waitForSelector('#odc-rate');
+      await page.select('#odc-rate','5');
+      await page.type('form input[type=number]','2');
     }else{
       await page.waitForSelector('#client');
       await page.select('#client','1');
@@ -307,7 +308,7 @@ for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printa
     await button(page,'View / print invoice');
     await page.waitForFunction(()=>document.body.innerText.includes('Test Hotel')&&document.body.innerText.includes('Payment due on'),{timeout:5000});
     assert.equal(data.branch,'DDN');
-    if(mode==='ODC')assert.equal(data.include_names,false);
+    if(mode==='ODC')assert.equal(data.contract_id,5);
     else assert.equal(data.invoice_number,'LOCAL-5');
   }finally{await browser.close();}
 });
@@ -356,4 +357,52 @@ test('ODC combines daily counts without a job or names', async () => {
     assert.deepEqual(request,{client_id:1,branch:'DDN',description:'',gst:'NONE',days:[
       {day:'2026-10-31',headcount:5,rate:'800'},{day:'2026-11-01',headcount:7,rate:'800'}]});
   } finally {await browser.close();}
+});
+
+
+test('Daily actuals print separately from the optional personnel list',async()=>{
+  const browser=await launch();
+  try{
+    const page=await browser.newPage();
+    const days=[{day:'2026-12-10',headcount:14,rate:'1000'},{day:'2026-12-11',headcount:10,rate:'1000'}];
+    let submitted;
+    await intercept(page,'billing',(req,path)=>{
+      if(path==='/erp/billing/invoices')return {data:[]};
+      if(path==='/erp/billing/branches')return {data:[{code:'DDN',name:'Dehradun'}]};
+      if(path==='/erp/clients')return {data:[{id:1,company_name:'Example Hotel',branch:'DDN',billing_address:'Example Road, Dehradun'}]};
+      if(path==='/erp/billing/direct-options')return {data:{jobs:[{id:7,client_id:1,version:1,branch:'DDN',quantity:12,rate:'1000',reference:'JOB7',date:days[0].day}]}};
+      if(path==='/erp/billing/odc'){
+        submitted=JSON.parse(req.postData());
+        return {data:{id:45,client_id:1,billing_branch:'DDN',invoice_number:'ODC-TEST',total_amount:24000,subtotal:24000,
+          notes:'Event staff for outdoor catering',odc_days:days,service_start:days[0].day,service_end:days[1].day,
+          tax_rate:0,tax_amount:0,issue_date:'2026-12-12',due_date:'2026-12-12',status:'DRAFT'}};
+      }
+      if(path==='/erp/billing/odc/45/summary')return {data:days.map(d=>({...d,names:Array.from({length:d.headcount},(_,i)=>'Example worker '+(i+1))}))};
+    });
+    await page.goto(origin+'/billing');
+    await button(page,'ODC invoice');
+    await page.select('#client','1');
+    await page.waitForSelector('#odc-rate');
+    await page.select('#odc-rate','7');
+    await page.type('form input[type=number]','14');
+    await page.click('details summary');
+    await page.type('textarea','Example worker 1');
+    await button(page,'+ Add day');
+    await (await page.$$('form input[type=number]'))[2].type('10');
+    await page.select('#gst-treatment','NONE');
+    await button(page,'Save invoice draft');
+    await button(page,'View / print invoice');
+    assert.equal(submitted.days[0].names[0],'Example worker 1');
+    assert.equal(submitted.days[1].headcount,10);
+    const invoice=await page.$eval('article.invoice-print-sheet',el=>el.innerText);
+    assert.match(invoice,/Twenty-Four Thousand Only/);
+    assert.doesNotMatch(invoice,/Example worker/);
+    if(process.env.ODC_PROOF) await page.pdf({path:process.env.ODC_PROOF+'-invoice.pdf',preferCSSPageSize:true,printBackground:true});
+    await button(page,'Deployment summary');
+    await page.waitForFunction(()=>document.body.innerText.includes('24 person-days'),{timeout:5000});
+    const summary=await page.$eval('article.invoice-print-sheet',el=>el.innerText);
+    assert.match(summary,/Example worker 14/);
+    assert.doesNotMatch(summary,/Amount in words/);
+    if(process.env.ODC_PROOF) await page.pdf({path:process.env.ODC_PROOF+'-summary.pdf',preferCSSPageSize:true,printBackground:true});
+  }finally{await browser.close();}
 });

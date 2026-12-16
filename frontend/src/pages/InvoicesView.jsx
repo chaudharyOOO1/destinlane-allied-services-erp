@@ -340,8 +340,8 @@ export default function InvoicesView() {
       />
 
       {directMode==='ODC'?<DailyOdcModal clients={clients} branches={branches} branch={branch}
-        onExisting={()=>setDirectMode('Existing')} onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>:
-        directMode&&<DirectInvoiceModal mode={directMode==='Existing'?'ODC':directMode} clients={clients} branch={branch} branchNames={branchNames}
+        onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>:
+        directMode&&<DirectInvoiceModal mode={directMode} clients={clients} branch={branch} branchNames={branchNames}
         onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>}
       <GenerateInvoiceModal
         isOpen={isGenerateModalOpen}
@@ -352,9 +352,10 @@ export default function InvoicesView() {
         branchName={branchNames.get(branch)}
       />
 
-      <InvoicePrintModal
+      <InvoicePrintModal key={printingInvoice?.id||'closed'}
         isOpen={!!printingInvoice}
         onClose={() => setPrintingInvoice(null)}
+        client={clients.find(c=>c.id===printingInvoice?.client_id)}
         invoice={printingInvoice}
       />
     </MainLayout>
