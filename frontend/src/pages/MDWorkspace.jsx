@@ -1,3 +1,4 @@
+import {Opening,Snapshot,Invoices,Taxes} from '../components/accounting/Finance';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import MainLayout from '../layouts/MainLayout';
 import MDAccounting from './MDAccounting';
@@ -14,6 +15,7 @@ const button='rounded-xl border px-4 py-2.5 text-sm font-medium disabled:opacity
 function Label({label,children}){return <label className="block min-w-0 text-sm font-medium text-slate-700">{label}{children}</label>;}
 
 export default function MDWorkspace(){
+ const [revision,bump]=useState(0);
  const [view,setView]=useState('RECORD'),[advanced,setAdvanced]=useState({tab:'Setup',voucherId:null});
  const [options,setOptions]=useState(null),[setup,setSetup]=useState(null),[records,setRecords]=useState([]),[dashboard,setDashboard]=useState(null);
  const [form,setForm]=useState(emptyRecord),[preview,setPreview]=useState(null),[saved,setSaved]=useState(null),[dirty,setDirty]=useState(false);
@@ -21,7 +23,7 @@ export default function MDWorkspace(){
  const [busy,setBusy]=useState(false);const guard=useRef(false);
  const refresh=useCallback(async()=>{
   const [o,s,r,d]=await Promise.all([api.get(`${base}/transactions/options`),api.get(`${base}/setup`),api.get(`${base}/journals`),api.get(`${base}/transactions/dashboard`)]);
-  setOptions(o.data);setSetup(s.data);setRecords(r.data);setDashboard(d.data);
+  setOptions(o.data);setSetup(s.data);setRecords(r.data);setDashboard(d.data);bump(n=>n+1);
  },[]);
  useEffect(()=>{refresh().catch(error=>setError(accountingError(error)));},[refresh]);
  function update(key,value){setForm(previous=>({...previous,[key]:value,...(key==='category'?{counter_account_id:''}:{})}));setPreview(null);setDirty(true);}
@@ -31,6 +33,15 @@ export default function MDWorkspace(){
  }
  function openAdvanced(tab='Setup',voucherId=null){if(guard.current)return;setAdvanced({tab,voucherId});setView('ADVANCED');}
  async function withBusy(task){if(guard.current)return;guard.current=true;setBusy(true);setError('');setWarning('');try{await task();}catch(error){setError(accountingError(error));}finally{guard.current=false;setBusy(false);}}
+ function submit(path,data,notice){
+  return withBusy(async()=>{
+   const result=await api.post(base+path,data);
+   setMessage(notice+(result.data.voucher?' Voucher MDJ'+String(result.data.voucher).padStart(6,'0'):''));
+   setView(path==='/opening/post'?'RECORD':'INVOICES');
+   bump(n=>n+1);
+   try{await refresh();}catch{setWarning('Saved. Refresh records before continuing.');}
+  });
+ }
  function values(){return {...form,bank_account_id:Number(form.bank_account_id),counter_account_id:Number(form.counter_account_id)};}
  async function review(event){event.preventDefault();return withBusy(async()=>{const {data}=await api.post(`${base}/transactions/preview`,values());setPreview(data.summary);setMessage('Review the details below. Nothing has been saved yet.');});}
  async function saveDraft(){return withBusy(async()=>{
@@ -68,17 +79,22 @@ export default function MDWorkspace(){
  if(view==='ADVANCED')return <MDAccounting initialTab={advanced.tab} initialVoucherId={advanced.voucherId} onBack={returnFromAdvanced}/>;
  return <MainLayout><div className="space-y-5">
   <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold text-slate-900">Company Money</h1><p className="mt-1 text-sm text-slate-500">Record money simply. Review your business in detail.</p></div><button disabled={busy} onClick={()=>refresh().catch(error=>setError(accountingError(error)))} className={button}>Refresh records</button></header>
-  <nav className="flex flex-wrap gap-2" aria-label="Company money navigation">{[['RECORD','Record Money'],['BANK','Bank Review'],['REPORTS','Reports']].map(([key,label])=><button key={key} disabled={busy} onClick={()=>setView(key)} className={`${button} ${view===key?'bg-slate-900 text-white':'bg-white'}`}>{label}</button>)}<button disabled={busy} onClick={()=>openAdvanced()} className={`${button} bg-white text-slate-600`}>Advanced Accounting</button></nav>
+  <nav className="flex flex-wrap gap-2" aria-label="Company money navigation">{[['RECORD','Record Money'],['INVOICES','Client invoices'],['BANK','Bank Review'],['TAX','GST & TDS'],['REPORTS','Reports']].map(([key,label])=><button key={key} disabled={busy} onClick={()=>setView(key)} className={`${button} ${view===key?'bg-slate-900 text-white':'bg-white'}`}>{label}</button>)}<button disabled={busy} onClick={()=>openAdvanced()} className={`${button} bg-white text-slate-600`}>Advanced Accounting</button></nav>
   {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{message&&<p role="status" className="rounded-xl bg-teal-50 p-3 text-sm text-teal-800">{message}</p>}{warning&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>}
   {!options||!setup?<section className="rounded-xl border bg-white p-5"><p>Loading company accounts…</p><button onClick={()=>refresh().catch(error=>setError(accountingError(error)))} className={`${button} mt-3`}>Retry loading accounts</button></section>:<>
-   {!setup.opening_confirmed&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-sm text-amber-900">Finish opening balances before confirming records into the books. You can prepare drafts now.</p><button disabled={busy} onClick={()=>openAdvanced('Setup')} className={`${button} bg-white`}>Complete books setup</button></section>}
+   {!setup.opening_confirmed&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-sm text-amber-900">Finish opening balances before confirming records into the books. You can prepare drafts now.</p><button disabled={busy} onClick={()=>setView('OPENING')} className={`${button} bg-white`}>Complete books setup</button></section>}
+   {view==='OPENING'&&!setup.opening_confirmed&&<Opening setup={setup} today={today()} submit={submit} busy={busy}/>}
+   {view==='INVOICES'&&<Invoices key={revision} banks={options.banks} today={today()} submit={submit} busy={busy} ready={setup.opening_confirmed}/>}
+   {view==='TAX'&&<Taxes key={revision} today={today()}/>}
    {view==='RECORD'&&<>
+    {setup.opening_confirmed&&dashboard&&<Snapshot report={dashboard}/>}
+    <p className="text-sm text-slate-600">Use <button className="font-semibold text-teal-700" onClick={()=>setView('INVOICES')}>Client invoices</button> for issued sales and collections. Record other transactions here.</p>
     <section className="grid gap-3 sm:grid-cols-3">{types.map(([type,title,description])=><button key={type} aria-label={title} disabled={busy} onClick={()=>start(type)} className={`rounded-2xl border p-5 text-left ${!saved&&form.transaction_type===type?'border-teal-600 bg-teal-50':'bg-white'}`}><span className="block text-lg font-semibold">{title}</span><span className="mt-1 block text-sm text-slate-500">{description}</span></button>)}</section>
     <section className="rounded-2xl border bg-white p-5 sm:p-6" aria-label="Everyday money record">
     {saved?<div className="space-y-4"><div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-semibold">{kindName(saved)} · {money(saved.debit_total)}</h2><span className="rounded-full bg-slate-100 px-3 py-1 text-sm">{saved.status==='POSTED'?'Recorded':'Draft — not yet in reports'}</span></div><p className="text-sm text-slate-500">{saved.voucher} · {saved.entry_date}</p><dl className="grid gap-4 sm:grid-cols-2">{[['Who',saved.party||'Company account transfer'],['Accounts',saved.lines.map(line=>line.account_name).join(' · ')],['Purpose',saved.narration],['Reference',saved.reference||'Not provided']].map(([label,value])=><div key={label}><dt className="text-sm text-slate-500">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl>{saved.status==='DRAFT'?<div className="flex flex-wrap gap-3"><button disabled={busy||!setup.opening_confirmed} onClick={postRecord} className={`${button} bg-teal-700 text-white`}>Confirm and record</button><button disabled={busy} onClick={()=>openAdvanced('Books',saved.id)} className={button}>Adjust draft in Advanced</button></div>:<p className="text-sm text-teal-800">Saved in the books. Use Reports or Bank Review to see the result.</p>}<button disabled={busy} onClick={()=>start()} className={button}>Record another transaction</button></div>:
     <><h2 className="mb-4 text-lg font-semibold">{types.find(([type])=>type===form.transaction_type)[1]}</h2><form onSubmit={review} className="space-y-4"><fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
      <Label label="Date"><input aria-label="Money date" required type="date" max={today()} value={form.entry_date} onChange={event=>update('entry_date',event.target.value)} className={field}/></Label>
-     <Label label={form.transaction_type==='MONEY_IN'?'Received into':'Paid from'}><select aria-label="Money account" required value={form.bank_account_id} onChange={event=>update('bank_account_id',event.target.value)} className={field}><option value="">Choose a company bank or cash account</option>{options.banks.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></Label>
+     <Label label={form.transaction_type==='MONEY_IN'?'Received into':'Paid from'}><select aria-label="Money account" required value={form.bank_account_id} onChange={event=>update('bank_account_id',event.target.value)} className={field}><option value="">Choose a company bank or cash account</option>{form.transaction_type==='MONEY_OUT'&&options.personal&&<option value={options.personal}>Paid personally · business expenses only</option>}{options.banks.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></Label>
      {form.transaction_type==='TRANSFER'?<Label label="Transfer to"><select aria-label="Transfer destination" required value={form.counter_account_id} onChange={event=>update('counter_account_id',event.target.value)} className={field}><option value="">Choose another company account</option>{options.banks.filter(account=>String(account.id)!==String(form.bank_account_id)).map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></Label>:<>
       <Label label={form.transaction_type==='MONEY_OUT'?'What was the payment for?':'Why was money received?'}><select aria-label="Money purpose type" required value={form.category} onChange={event=>update('category',event.target.value)} className={field}><option value="">Choose the business reason</option>{options.categories[form.transaction_type].map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Label>
       <Label label="Record under"><select aria-label="Money category" required disabled={!category} value={form.counter_account_id} onChange={event=>update('counter_account_id',event.target.value)} className={field}><option value="">Choose a category</option>{category?.accounts.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></Label>

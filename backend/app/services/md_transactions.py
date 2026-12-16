@@ -29,7 +29,8 @@ def eligible(account, sections, category):
 
 def choices(db):
     accounts=db.query(LedgerAccount).filter_by(is_active=True).order_by(LedgerAccount.code).all()
-    return {'banks':[{'id':a.id,'name':a.name,'is_bank':a.is_bank} for a in accounts if cash_account(a)],
+    return {'personal':next((a.id for a in accounts if a.code=='2510' and a.section=='CURRENT_LIABILITY' and a.name=='Director reimbursements payable'),None),
+            'banks':[{'id':a.id,'name':a.name,'is_bank':a.is_bank} for a in accounts if cash_account(a)],
             'categories':{kind:[{'id':key,'name':label,'accounts':[{'id':a.id,'name':a.name} for a in accounts if eligible(a,sections,key)]}
                                 for key,label,sections in categories] for kind,categories in CATEGORIES.items()}}
 
@@ -39,7 +40,10 @@ def build_journal(db, data):
     books.validate_date(settings,data.entry_date)
     bank=db.get(LedgerAccount,data.bank_account_id)
     counter=db.get(LedgerAccount,data.counter_account_id)
-    if not bank or not bank.is_active or not cash_account(bank):
+    personal=bool(bank and bank.code=='2510' and bank.section=='CURRENT_LIABILITY'
+                  and bank.name=='Director reimbursements payable' and data.transaction_type=='MONEY_OUT'
+                  and data.category=='EXPENSE')
+    if not bank or not bank.is_active or not (cash_account(bank) or personal):
         raise HTTPException(422,'Choose an active bank or cash account.')
     if not counter or not counter.is_active or bank.id==counter.id:
         raise HTTPException(422,'Choose a different active destination or category account.')
@@ -54,6 +58,9 @@ def build_journal(db, data):
         if not data.party:
             raise HTTPException(422,'Enter who received or paid the money.')
         kind='PAYMENT' if data.transaction_type=='MONEY_OUT' else 'RECEIPT';description=category[1]
+    if personal:
+        kind='JOURNAL'
+        description='Business expense paid personally'
     debit_id,credit_id=(bank.id,counter.id) if kind=='RECEIPT' else (counter.id,bank.id)
     journal=JournalInput(entry_date=data.entry_date,kind=kind,narration=data.purpose,party=data.party,reference=data.reference,
                          lines=[{'account_id':debit_id,'debit':data.amount,'credit':0},

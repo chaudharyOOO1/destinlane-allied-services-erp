@@ -1,3 +1,4 @@
+from app.api.v1.endpoints import company_money
 from fastapi import APIRouter
 from app.api.v1.endpoints import staff_payroll, company, company_documents, internal_staff, travel_expenses, md_accounting, md_transactions, dashboard
 from app.api.v1.endpoints import auth,users,erp,employees,employee_documents,employee_workflow,client_master,site_master,control_center,roster_master,attendance_master,erp_controls,accounts_master,mobile_sync,recruitment,staff,contract_master,payroll,owner
@@ -7,6 +8,7 @@ api_router.include_router(staff_payroll.router,prefix="/erp/payroll/staff-monthl
 api_router.include_router(dashboard.router,prefix="/erp/dashboard",tags=["Operational Dashboard"])
 api_router.include_router(md_transactions.router,prefix="/erp/md-accounting",tags=["MD Everyday Records"])
 api_router.include_router(md_accounting.router,prefix="/erp/md-accounting",tags=["MD Accounting & Bookkeeping"])
+api_router.include_router(company_money.router,prefix="/erp/md-accounting",tags=["Company Money"])
 api_router.include_router(travel_expenses.router,prefix="/erp/travel-expenses",tags=["Travel Expenses"])
 api_router.include_router(internal_staff.router,prefix="/erp/internal-staff",tags=["Internal Staff Master"])
 api_router.include_router(company.router,prefix="/erp/company",tags=["Company Setup"])

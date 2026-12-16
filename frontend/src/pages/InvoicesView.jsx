@@ -174,7 +174,7 @@ export default function InvoicesView() {
     .reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0);
   const pendingDraftRevenue = clientScopedInvoices
     .filter((inv) => !isPaid(inv) && inv.status !== 'CANCELLED')
-    .reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0);
+    .reduce((sum, inv) => sum + Number(inv.outstanding_amount ?? inv.total_amount ?? 0), 0);
   const totalTaxCollected = clientScopedInvoices.reduce((sum, inv) => sum + Number(inv.tax_amount || 0), 0);
 
   const columns = [
@@ -219,7 +219,7 @@ export default function InvoicesView() {
       header: 'Total Amount',
       accessorKey: 'total_amount',
       render: (row) => (
-        <span className="font-mono text-xs font-bold text-emerald-700">{formatCurrency(row.total_amount)}</span>
+        <><span className="font-mono text-xs font-bold text-emerald-700">{formatCurrency(row.total_amount)}</span>{row.clearance_status==="PARTIAL" && <small className="block">Due {formatCurrency(row.outstanding_amount)}</small>}</>
       ),
     },
     {

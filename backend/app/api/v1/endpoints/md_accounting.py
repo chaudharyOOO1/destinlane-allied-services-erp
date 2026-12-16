@@ -173,6 +173,8 @@ def reverse_journal(entry_id:int,data:ReversalInput,db:Session=Depends(get_db),u
     configuration=books.setup(db,True);original=locked_entry(db,entry_id,data.version)
     if original.status!='POSTED' or original.reversal_of or db.query(JournalEntry.id).filter_by(reversal_of=entry_id).first():
         raise HTTPException(409,'Only an original posted voucher without an existing reversal can be reversed.')
+    from .company_money import undo_link
+    undo_link(db,entry_id)
     if data.entry_date<original.entry_date:raise HTTPException(422,'Reversal date cannot precede the original voucher.')
     books.validate_date(configuration,data.entry_date)
     row=JournalEntry(entry_date=data.entry_date,kind='REVERSAL',narration=data.reason,party=original.party,reference=f'Reversal MDJ{original.id:06d}',status='DRAFT',version=1,created_by=user.id,reversal_of=original.id)
@@ -257,7 +259,8 @@ async def import_csv(account_id:int=Form(...),file:UploadFile=File(...),db:Sessi
     content=await file.read(2*1024*1024+1)
     if len(content)>2*1024*1024:raise HTTPException(413,'Bank CSV limit is 2 MiB / 5000 rows.')
     try:
-        reader=csv.DictReader(io.StringIO(content.decode('utf-8-sig')))
+        from app.services.axis_csv import normalize
+        reader=csv.DictReader(io.StringIO(normalize(content.decode('utf-8-sig'))))
         required={'statement_id','date','debit','credit'};allowed=required|{'reference','description'}
         if not reader.fieldnames or not required.issubset(reader.fieldnames) or set(reader.fieldnames)-allowed:
             raise HTTPException(422,'Use the bank CSV template: statement_id,date,reference,description,debit,credit.')

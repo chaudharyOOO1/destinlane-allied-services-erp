@@ -14,7 +14,7 @@ test('simple payments, receipts, transfers, bank review and safe recovery',{time
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
-  let setup={books_start_date:day,financial_year_start_month:4,closed_through:null,opening_confirmed:true,opening_reason:'',version:1,company_name:'Test Company',sections:['CURRENT_ASSET','NON_CURRENT_ASSET','EQUITY','CURRENT_LIABILITY','NON_CURRENT_LIABILITY','REVENUE','EXPENSE']};
+  let setup={books_start_date:day,financial_year_start_month:4,closed_through:null,opening_confirmed:false,opening_reason:'',version:1,company_name:'Test Company',sections:['CURRENT_ASSET','NON_CURRENT_ASSET','EQUITY','CURRENT_LIABILITY','NON_CURRENT_LIABILITY','REVENUE','EXPENSE']};
   const accounts=[{id:1,code:'1010',name:'Current account',section:'CURRENT_ASSET',is_bank:true},{id:2,code:'5100',name:'Travel expense',section:'EXPENSE',is_bank:false},{id:3,code:'3000',name:'Capital',section:'EQUITY',is_bank:false},{id:4,code:'4000',name:'Revenue',section:'REVENUE',is_bank:false},{id:5,code:'1000',name:'Cash',section:'CURRENT_ASSET',is_bank:false}].map(row=>({...row,group_name:row.name,bank_details:{},is_active:true,version:1}));
   let journals=[],statement=[],failedRefresh=false,failMatch=false,creates=0;const businessRequests=[];
   function journalDetails(body,id){return {...body,id,voucher:`MDJ${String(id).padStart(6,'0')}`,status:'DRAFT',version:1,debit_total:String(body.lines.reduce((sum,line)=>sum+Number(line.debit),0)),credit_total:String(body.lines.reduce((sum,line)=>sum+Number(line.credit),0)),difference:'0.00',reversal_of:null,reversed_by:null,lines:body.lines.map((line,index)=>({...line,id:id*10+index,account_code:accounts.find(account=>account.id===line.account_id).code,account_name:accounts.find(account=>account.id===line.account_id).name}))};}
@@ -28,6 +28,16 @@ test('simple payments, receipts, transfers, bank review and safe recovery',{time
    if(path==='/auth/me')data={id:1,role:'OWNER',full_name:'Test MD',must_change_password:false};
    else if(path==='/users/1/permissions')data={permissions:Object.fromEntries(['view','create','edit','approve','export'].map(action=>[`md_accounting.${action}`,true])),module_roles:{md_accounting:['OWNER']}};
    else if(path==='/erp/company/profile')data={display_name:'Test Company'};
+   else if(path.endsWith('/tax-review'))data={'2101':'9'};
+   else if(path.endsWith('/receivables'))data=[{id:8,company_name:'Example Hotel',billing_branch:'DDN',invoice_number:'DEMO',issue_date:day,due_date:day,balance:'118',total_amount:'118',subtotal:'100',cgst:9,sgst:9,igst:0,updated_at:'revision1'}];
+   else if(path.endsWith('/receivables/8/post')){
+    assert.deepEqual(JSON.parse(request.postData()),{updated_at:'revision1',action:'sale'});
+    data={voucher:82};
+   }
+   else if(path.endsWith('/opening/post')){
+    assert.equal(JSON.parse(request.postData()).bank,'0');
+    setup.opening_confirmed=true;data={confirmed:true};
+   }
    else if(path.endsWith('/setup')){if(request.method()==='PUT'){const body=JSON.parse(request.postData());setup={...setup,...body,opening_confirmed:body.confirm_opening,version:setup.version+1};}data=setup;}
    else if(path.endsWith('/transactions/options'))data={banks:[accounts[0],{id:5,name:'Cash',is_bank:false}],categories:{MONEY_OUT:[{id:'EXPENSE',name:'Business expense',accounts:[accounts[1]]}],MONEY_IN:[{id:'COLLECTION',name:'Collect a client balance',accounts:[accounts[3]]}]}};
    else if(path.endsWith('/transactions/preview')||path.endsWith('/transactions')){
@@ -65,6 +75,15 @@ test('simple payments, receipts, transfers, bank review and safe recovery',{time
    await typeField('Money amount',amount);await typeField('Money description',description);await typeField('Money reference','BANK-REF');
   }
   async function typeField(label,value){await type(label,value);}
+  await click('Complete books setup');await text('Set up your books');
+  await page.evaluate(day=>{
+   for(const input of document.querySelectorAll('form input')){
+    const value=input.type==='date'?day:input.type==='number'?'0':'Verified test zero balances';
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+  },day);
+  await click('Review balances');await click('Confirm and post opening');await text('Opening balances confirmed.');
   await details();await click('Review record');await text('Nothing has been saved yet.');assert.equal(creates,0);
   await click('Save draft');await text('Your draft is saved, but the list could not refresh.');assert.equal(creates,1);
   await click('Adjust draft in Advanced');await page.waitForSelector('[aria-label="Voucher debit 1"]');
@@ -95,6 +114,13 @@ test('simple payments, receipts, transfers, bank review and safe recovery',{time
   assert.equal(await page.$$eval('button',buttons=>buttons.filter(b=>b.textContent==='Save draft'||b.textContent==='Confirm and record').length),0);
   assert.equal(businessRequests.filter(input=>input.transaction_type==='MONEY_IN')[0].category,'COLLECTION');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Everyday money form must fit mobile');
+  await click('Client invoices');await text('Example Hotel');await click('Review sale');
+  await click('Confirm and post sale');await text('Voucher MDJ000082');
+  await click('GST & TDS');await text('Output GST');
+  await page.click('summary');
+  await page.type('details input[type=number]','1000');
+  await page.type('details label:nth-child(2) input','2');
+  await text('Estimate ₹20.00');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();await rm(temp,{recursive:true,force:true});}
 });

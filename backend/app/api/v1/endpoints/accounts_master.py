@@ -161,6 +161,10 @@ def deployment_summary(invoice_id:int, db:Session=Depends(get_db), current_user=
 
 @router.patch('/accounts/invoices/{invoice_id}')
 def update_invoice(invoice_id:int, payload:InvoicePatch, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    from .company_money import LINKS
+    db.execute(text("select id from invoices where id=:id for update"),{"id":invoice_id})
+    if db.execute(text(f"select 1 from ({LINKS}) l where reference=:ref"),{"ref":str(invoice_id)}).first():
+        raise HTTPException(409,"Manage linked invoices in Company Money.")
     data = payload.model_dump(exclude_unset=True)
     if not data: raise HTTPException(400,'No editable fields supplied')
     sets = ', '.join(f'{key}=:{key}' for key in data)
