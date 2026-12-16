@@ -34,8 +34,9 @@ def validate(db, data, row=None):
     client = db.get(Client, data.client_id)
     if not client or (not client.is_active and (not row or data.is_active)): raise HTTPException(422, 'Choose an active client, or inactivate its existing site.')
     if row and row.client_id != data.client_id: raise HTTPException(422, 'A saved site cannot be moved to another client.')
-    if client.branch and data.branch != client.branch:
-        raise HTTPException(422, 'Site branch must match the client branch.')
+    if not client.branch:
+        raise HTTPException(422, 'Assign the client to a branch in Client Master first.')
+    data.branch = data.branch or client.branch
     if data.branch and (not row or data.branch != row.branch):
         company = db.get(CompanySettings, 1)
         if not company or not any(b['code'] == data.branch and b.get('is_active',True) for b in company.profile.get('branches', [])):
@@ -62,7 +63,7 @@ def save_values(row, data, client):
     for key in ['client_id','site_name','address','city','state','postal_code','branch','contract_id','contact_phone','latitude','longitude','geofence_radius_meters','is_active']:
         setattr(row,key,getattr(data,key))
     row.shift_requirements = values['shift_requirements']
-    row.branch_region = client.branch_region
+    row.branch_region = client.branch_region if data.branch == client.branch else None
     row.profile = values
 
 

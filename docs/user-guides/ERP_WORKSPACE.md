@@ -20,7 +20,12 @@ A failed section says it could not load; it does not show zero. A failed refresh
 
 ## Create and review invoice drafts
 
-Open **Billing & Invoices → Generate invoice drafts** if your account has creation permission. Select the client and billing month, then **Generate drafts**. The server uses completed verified attendance and effective site rates; existing month/site invoices are skipped. The result shows saved invoice references and amounts. A zero result means nothing new was generated; review attendance/rates and existing invoices before retrying.
+1. In **Client Master**, enter the client name and choose an active company branch. No local employee or coordinator is needed. Leave unknown contact, tax and payment details blank. A blank credit period means unknown. Zero means due on the invoice date.
+2. In **Site Master**, check the acting branch. For example, select Dehradun for work handled by Dehradun even when the client is registered elsewhere. The site defaults to the client's branch. Leave a draft agreement unlinked during deployment. GPS, shift, eligibility and attendance approvals still apply.
+3. For automatic billing, link an active agreement covering the service date and set the site rate. A one-day job can start and end on the same date. Leave the new reference blank for an internal job number.
+4. In **Billing & Invoices**, select the acting branch to see its totals and pending invoices. All branches gives a consolidated view. Select **Generate Client Invoice**, the client and a month, single day or custom period. The selected branch limits generation. Each site gets its own draft. Select the GST treatment with Accounts. A missing GSTIN does not establish exemption.
+5. Review the saved due date. The server adds contract credit days to the issue date, falling back to client terms. If neither is known it keeps the later of issue date and service period end. Previously saved due dates stay unchanged.
+6. The server uses verified completed attendance and effective rates. A generated invoice overlapping the requested dates skips that entire site. Select remaining uncovered dates separately. Review manual invoices separately before billing. Unpaid invoice totals include drafts and do not deduct partial receipts.
 
 The existing generator applies a fixed 18%/regional split policy. Review draft tax and invoice details with Accounts before issue. Invoice statuses show saved records; there is no screen-only payment button. View/print the recorded invoice with company identity. Record genuine bookkeeping/payment separately through the authorised workflows.
 

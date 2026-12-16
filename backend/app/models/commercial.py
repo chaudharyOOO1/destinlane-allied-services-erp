@@ -6,10 +6,10 @@ class ClientContract(BaseModel):
     __tablename__ = 'client_contracts'
     client_id = Column(Integer, ForeignKey('clients.id', ondelete='RESTRICT'), nullable=False, index=True)
     contract_number = Column(String, nullable=False, unique=True)
-    contract_start_date = Column(Date, nullable=False)
-    contract_end_date = Column(Date, nullable=False)
+    contract_start_date = Column(Date, nullable=True)
+    contract_end_date = Column(Date, nullable=True)
     billing_cycle = Column(String, nullable=False, default='MONTHLY')
-    credit_terms_days = Column(Integer, nullable=False, default=30)
+    credit_terms_days = Column(Integer, nullable=True)
     wage_indexation_percent = Column(Numeric(7,3), nullable=False, default=0)
     status = Column(String, nullable=False, default='DRAFT')
     renewal_notes = Column(String, nullable=True)

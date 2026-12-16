@@ -95,6 +95,7 @@ def seed():
         acme_client = db.query(Client).filter(Client.company_name == "Acme Corporation").first()
         if not acme_client:
             acme_client = Client(
+                branch="DEMO-GGN",
                 user_id=client_user.id,
                 company_name="Acme Corporation",
                 contact_person="John Doe",
@@ -112,6 +113,7 @@ def seed():
         hq_site = db.query(Site).filter(Site.site_code == "ACME-HQ-01").first()
         if not hq_site:
             hq_site = Site(
+                branch=acme_client.branch,
                 client_id=acme_client.id,
                 site_name="Acme Corporate HQ",
                 site_code="ACME-HQ-01",
@@ -234,6 +236,7 @@ def seed():
             tax_amount = Decimal("8100.00")
             total_amount = Decimal("53100.00")
             inv = Invoice(
+                billing_branch=acme_client.branch,
                 client_id=acme_client.id,
                 invoice_number="INV-202608-001",
                 billing_month="2026-08",

@@ -27,6 +27,8 @@ export default function InvoicesView() {
   const [clients, setClients] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [branches, setBranches] = useState([]);
+  const [branch, setBranch] = useState('');
   const [monthFilter, setMonthFilter] = useState('ALL');
 
   const [isGenerateModalOpen, setGenerateModalOpen] = useState(false);
@@ -39,14 +41,16 @@ export default function InvoicesView() {
     setLookupWarning('');
     const results = await Promise.allSettled([
       api.get('/erp/billing/invoices'),
+      api.get('/erp/billing/branches'),
       ...(canLoadClients ? [api.get('/erp/clients')] : []),
     ]);
     if (results[0].status === 'fulfilled') setInvoices(results[0].value.data || []);
     else setLoadError('Invoices could not be loaded. Retry to show the current records.');
-    if (results[1]?.status === 'fulfilled') setClients(results[1].value.data || []);
+    if (results[1].status === 'fulfilled' && Array.isArray(results[1].value.data)) setBranches(results[1].value.data);
+    if (results[2]?.status === 'fulfilled') setClients(results[2].value.data || []);
     if (canCreate && !canLoadClients) {
       setLookupWarning('Client viewing permission is required to select a client for invoice generation.');
-    } else if (canCreate && results.slice(1).some(result => result.status === 'rejected')) {
+    } else if (canCreate && results.slice(2).some(result => result.status === 'rejected')) {
       setLookupWarning('Client choices could not load. Refresh before generating an invoice.');
     }
     setLoading(false);
@@ -57,10 +61,16 @@ export default function InvoicesView() {
     setInvoices(current => [...saved, ...current.filter(invoice => !saved.some(row => row.id === invoice.id))]);
   }
 
+  const branchNames = new Map(branches.map(b => [b.code, b.name]));
+  for (const inv of invoices) {
+    const code = inv.billing_branch || '__unassigned';
+    if (!branchNames.has(code)) branchNames.set(code, inv.billing_branch || 'Branch required');
+  }
   const enrichedInvoices = invoices.map((inv) => {
     const client = clients.find((c) => c.id === inv.client_id);
     return {
       ...inv,
+      branch_name: branchNames.get(inv.billing_branch || '__unassigned'),
       client_name: inv.client_name || client?.company_name || `Client #${inv.client_id}`,
     };
   });
@@ -87,7 +97,9 @@ export default function InvoicesView() {
     );
   }
 
-  const clientScopedInvoices = enrichedInvoices;
+  const clientScopedInvoices = enrichedInvoices.filter(inv =>
+    (!branch || (inv.billing_branch || '__unassigned') === branch) &&
+    (monthFilter === 'ALL' || inv.billing_month === monthFilter));
 
   const filteredInvoices = clientScopedInvoices.filter((inv) => {
     const cName = inv.client_name || '';
@@ -100,9 +112,9 @@ export default function InvoicesView() {
       notes.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus = statusFilter === 'ALL' || inv.status === statusFilter;
-    const matchesMonth = monthFilter === 'ALL' || inv.billing_month === monthFilter;
 
-    return matchesSearch && matchesStatus && matchesMonth;
+
+    return matchesSearch && matchesStatus;
   });
 
   const isPaid = invoice => invoice.clearance_status === 'PAID' || invoice.status === 'PAID';
@@ -124,6 +136,7 @@ export default function InvoicesView() {
         <div>
           <span className="font-mono text-xs font-bold text-teal-700">{row.invoice_number}</span>
           <p className="text-[10px] text-slate-500 font-mono">Issued: {formatDate(row.issue_date)}</p>
+          <p className="text-xs text-slate-600">Due {formatDate(row.due_date)}</p>
         </div>
       ),
     },
@@ -134,7 +147,8 @@ export default function InvoicesView() {
       render: (row) => (
         <div>
           <p className="font-bold text-slate-900 text-xs">{row.client_name}</p>
-          <span className="text-[10px] text-slate-500 font-mono">Month: {row.billing_month}</span>
+          <p className="text-xs font-medium text-teal-700">{row.branch_name}</p>
+          <span className="text-[10px] text-slate-500 font-mono">{row.service_start ? [row.service_start, row.service_end].filter((d,i) => !i || d !== row.service_start).join(' → ') : row.billing_month}</span>
         </div>
       ),
     },
@@ -202,7 +216,7 @@ export default function InvoicesView() {
         </div>
         {canCreate && (
           <button
-            disabled={loading || Boolean(loadError) || Boolean(lookupWarning)}
+            disabled={branch === '__unassigned' || loading || Boolean(loadError) || Boolean(lookupWarning)}
             onClick={() => setGenerateModalOpen(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 transition-all disabled:opacity-50 self-start sm:self-auto"
           >
@@ -214,6 +228,12 @@ export default function InvoicesView() {
 
       {loadError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{loadError} <button onClick={loadData} className="ml-2 underline" disabled={loading}>Retry</button></div>}
       {lookupWarning && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{lookupWarning} <button onClick={loadData} className="underline" disabled={loading}>Refresh</button></p>}
+      <label className="flex flex-wrap items-center gap-3 text-sm font-semibold text-slate-700">Acting branch
+        <select aria-label="Acting branch" className="rounded-lg border bg-white px-3 py-2" value={branch} onChange={e => setBranch(e.target.value)}>
+          <option value="">All branches</option>
+          {[...branchNames].map(([code,name]) => <option key={code} value={code}>{name} {code === '__unassigned' ? '' : '(' + code + ')'}</option>)}
+        </select>
+      </label>
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <StatCard
           label="Total invoices"
@@ -316,6 +336,8 @@ export default function InvoicesView() {
         onClose={() => setGenerateModalOpen(false)}
         onSave={handleSaveInvoices}
         clients={clients}
+        branch={branch}
+        branchName={branchNames.get(branch)}
       />
 
       <InvoicePrintModal

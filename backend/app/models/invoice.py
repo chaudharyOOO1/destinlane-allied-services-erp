@@ -14,6 +14,10 @@ class Invoice(BaseModel):
         index=True,
     )
     invoice_number = Column(String(100), unique=True, index=True, nullable=False)
+    billing_branch = Column(String(100), nullable=True)
+    service_site_id = Column(Integer, nullable=True)
+    service_start = Column(Date, nullable=True)
+    service_end = Column(Date, nullable=True)
     billing_month = Column(String(20), index=True, nullable=False)  # e.g., "2026-08"
     issue_date = Column(Date, nullable=False)
     due_date = Column(Date, nullable=False)

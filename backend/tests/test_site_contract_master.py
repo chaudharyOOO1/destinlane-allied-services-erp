@@ -195,3 +195,17 @@ def test_explicit_read_grant_for_operations_does_not_allow_rate_writes(masters):
     assert http.get(CONTRACTS,headers=h).status_code==200
     assert http.get(CONTRACTS+'/site/1/rates',headers=h).status_code==200
     assert http.post(CONTRACTS+'/site/1/rates',headers=h,json=RATE).status_code==403
+
+
+def test_odc_draft_and_one_day_service(masters):
+    http, _, headers = masters
+    draft = http.post(CONTRACTS, headers=headers, json={'client_id':1})
+    assert draft.status_code == 201, draft.text
+    assert draft.json()['renewal_status'] == 'UNSCHEDULED'
+    job = {'client_id':1,'status':'ACTIVE','service_verticals':['SECURITY'],'billing_cycle':'ONE_TIME'}
+    assert http.post(CONTRACTS, headers=headers, json=job).status_code == 422
+    result = http.post(CONTRACTS, headers=headers, json={**job,'contract_start_date':day(0),'contract_end_date':day(0),'credit_terms_days':0})
+    assert result.status_code == 201, result.text
+    assert result.json()['credit_terms_days'] == 0
+    site = http.post(SITES, headers=headers, json={'client_id':1,'branch':'DDN','site_name':'Hotel','contract_id':result.json()['id']})
+    assert site.status_code == 201, site.text

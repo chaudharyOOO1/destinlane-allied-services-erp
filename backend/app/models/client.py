@@ -11,7 +11,7 @@ class Client(BaseModel):
     gstin = Column(String(50),nullable=True,unique=True)
     branch = Column(String(100),nullable=True)
     branch_region = Column(String(30),nullable=True)
-    credit_terms_days = Column(Integer,nullable=False,default=30)
+    credit_terms_days = Column(Integer, nullable=True)
     registration_no = Column(String(100),nullable=True)
     billing_cycle = Column(String(30),nullable=True,default='MONTHLY')
     contract_start_date = Column(Date,nullable=True)

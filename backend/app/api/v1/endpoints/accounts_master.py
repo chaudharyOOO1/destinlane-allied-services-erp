@@ -21,6 +21,7 @@ class Command(BaseModel):
 
 
 class InvoiceCreate(Command):
+    service_site_id: int | None = Field(default=None, gt=0, le=2147483647)
     client_id: int = Field(gt=0, le=2147483647)
     invoice_number: str = Field(min_length=1, max_length=100)
     billing_month: str = Field(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')
@@ -99,6 +100,19 @@ def insert(db, table, data):
 @router.post('/accounts/invoices')
 def create_invoice(payload:InvoiceCreate, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     data = payload.model_dump(exclude={'tax_mode'})
+    branch = db.execute(text('select branch from clients where id=:id'), {'id':payload.client_id}).scalar()
+    if not branch:
+        raise HTTPException(422, 'Assign the client to a branch before invoicing.')
+    if payload.service_site_id is not None:
+        site = db.execute(text('select branch from sites where id=:site and client_id=:client'),
+                          {'site':payload.service_site_id, 'client':payload.client_id}).mappings().first()
+        if not site:
+            raise HTTPException(422, 'Select a site belonging to this client.')
+        branch = site['branch'] or branch
+    elif db.execute(text("select 1 from sites where client_id=:client and nullif(branch,'')<>:branch limit 1"),
+                    {'client':payload.client_id, 'branch':branch}).scalar():
+        raise HTTPException(422, 'Select the work site for this multi-branch client.')
+    data['billing_branch'] = branch
     tax = (payload.subtotal * payload.tax_rate / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
     cgst = (tax/2).quantize(Decimal('.01'), rounding=ROUND_HALF_UP) if payload.tax_mode=='INTRA' else Decimal(0)
     data.update(cgst=cgst, sgst=tax-cgst if payload.tax_mode=='INTRA' else Decimal(0),

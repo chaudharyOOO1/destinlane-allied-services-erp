@@ -9,6 +9,9 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
   const { company, loading, error } = useCompany();
   if (!invoice) return null;
 
+  const period = invoice.service_start
+    ? (invoice.service_start === invoice.service_end ? invoice.service_start : invoice.service_start + ' to ' + invoice.service_end)
+    : invoice.billing_month;
   const address = [company.address, company.city, company.state, company.pincode].filter(Boolean).join(', ');
   const contact = [company.contact_email, company.contact_phone].filter(Boolean).join(' · ');
 
@@ -18,7 +21,7 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
       onClose={onClose}
       maxWidth="max-w-3xl"
       title={`Invoice: ${invoice.invoice_number}`}
-      subtitle={`Billing month: ${invoice.billing_month}`}
+      subtitle={`Billing period: ${period}`}
     >
       <article className="invoice-print-sheet space-y-6 rounded-lg p-2 text-xs sm:p-4" aria-label={`Invoice ${invoice.invoice_number}`}>
         <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 sm:flex-row">
@@ -33,6 +36,7 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
           <div className="shrink-0 space-y-2 text-left sm:text-right">
             <h2 className="text-lg font-semibold uppercase tracking-wide text-slate-900">Invoice</h2>
             <p className="font-semibold text-slate-900">{invoice.invoice_number}</p>
+            <p>Acting branch · {invoice.branch_name || invoice.billing_branch || 'Branch required'}</p>
             <StatusBadge status={invoice.status} />
             <dl className="space-y-1 pt-2 text-slate-600">
               <div><dt className="inline">Issued: </dt><dd className="inline">{formatDate(invoice.issue_date)}</dd></div>
@@ -49,7 +53,7 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
           </div>
           <div className="sm:text-right">
             <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Billing period</h3>
-            <p className="mt-2 text-sm font-medium text-slate-900">{invoice.billing_month}</p>
+            <p className="mt-2 text-sm font-medium text-slate-900">{period}</p>
             <p className="mt-1 text-slate-500">Payment due on {formatDate(invoice.due_date)}</p>
           </div>
         </section>
@@ -66,7 +70,7 @@ export default function InvoicePrintModal({ isOpen, onClose, invoice = null }) {
             <tbody>
               <tr>
                 <td className="p-3 align-top">
-                  <p className="font-medium text-slate-900">Services for {invoice.billing_month}</p>
+                  <p className="font-medium text-slate-900">Services for {period}</p>
                   {invoice.notes && <p className="mt-1 whitespace-pre-wrap leading-5 text-slate-500">{invoice.notes}</p>}
                 </td>
                 <td className="p-3 text-right align-top font-medium tabular-nums text-slate-900">{formatCurrency(invoice.subtotal)}</td>

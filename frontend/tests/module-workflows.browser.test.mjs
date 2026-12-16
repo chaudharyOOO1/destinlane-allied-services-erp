@@ -205,3 +205,41 @@ test('Billing honours both persisted paid markers and excludes cancelled invoice
     assert.match(values['Unpaid invoices'], /₹30(?:\.00)?$/);
   } finally { await browser.close(); }
 });
+
+test('Acting branch filters unpaid invoices and scopes a one-day draft', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    let submitted;
+    const invoice = { id: 1, client_id: 1, client_name: 'Local Hotel', billing_branch: 'DDN',
+      invoice_number: 'DDN-ONE', billing_month: '2026-10', issue_date: '2026-10-19',
+      due_date: '2026-10-26', subtotal: 700, total_amount: 700, status: 'SENT' };
+    await intercept(page, 'billing', (request, path) => {
+      if (path === '/erp/billing/branches') return { data: [{ code: 'DDN', name: 'Dehradun' }, { code: 'DEL', name: 'Delhi' }] };
+      if (path === '/erp/billing/invoices') return { data: [invoice, { ...invoice, id: 2, billing_branch: 'DEL', invoice_number: 'DEL-TWO', total_amount: 1200 }] };
+      if (path === '/erp/clients') return { data: [{ id: 1, company_name: 'Local Hotel', billing_cycle: 'DAILY', branch: 'DEL' }] };
+      if (path === '/erp/billing/generate') {
+        submitted = JSON.parse(request.postData());
+        return { data: { invoices_created: 0, invoices: [] } };
+      }
+    });
+    await page.goto(`${origin}/billing`);
+    await page.waitForFunction(() => document.body.innerText.includes('DEL-TWO'));
+    await page.select('select[aria-label="Acting branch"]', 'DDN');
+    await page.waitForFunction(() => !document.body.innerText.includes('DEL-TWO'));
+    const body = await page.$eval('body', el => el.innerText);
+    assert.match(body, /DDN-ONE/);
+    assert.doesNotMatch(body, /₹1,200|₹1,900/);
+    await button(page, 'Generate Client Invoice');
+    await page.select('select[aria-label="Invoice client"]', '1');
+    await page.waitForSelector('input[type="date"]');
+    await page.$eval('input[type="date"]', el => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2026-10-22');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.select('select[aria-label="GST treatment"]', 'NONE');
+    await button(page, 'Generate drafts');
+    await page.waitForFunction(() => document.body.innerText.includes('No new invoice drafts'));
+    assert.deepEqual(submitted, { client_id: 1, branch: 'DDN', month: '2026-10', service_start: '2026-10-22', service_end: '2026-10-22', gst_mode: 'NONE' });
+  } finally { await browser.close(); }
+});

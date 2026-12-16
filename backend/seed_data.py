@@ -86,6 +86,7 @@ def seed():
                 clients.append(existing)
             else:
                 client = Client(
+                    branch="DEMO-MUM",
                     user_id=None,
                     company_name=cd["company_name"],
                     contact_person=cd["contact_person"],
@@ -150,6 +151,7 @@ def seed():
                 sites.append(existing_site)
             else:
                 site = Site(
+                    branch=client.branch,
                     client_id=client.id,
                     site_name=f"Site {i} - {client.company_name}",
                     site_code=site_code,
@@ -204,6 +206,7 @@ def seed():
         for i, client in enumerate(clients, 1):
             inv_status = InvoiceStatus.DRAFT if i <= 2 else InvoiceStatus.PAID
             invoice = Invoice(
+                billing_branch=client.branch,
                 client_id=client.id,
                 invoice_number=f"INV-202608-{i:03d}",
                 billing_month="2026-08",

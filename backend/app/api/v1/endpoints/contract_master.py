@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.models.client import Client
 from app.models.site import Site
 from app.models.commercial import ClientContract, SiteRateCard, CommercialHistory
-from app.schemas.commercial import ContractProfile, ContractUpdate, RateProfile, RateUpdate
+from app.schemas.commercial import NewContract, ContractProfile, ContractUpdate, RateProfile, RateUpdate
 from app.models.enums import UserRole
 
 router = APIRouter()
@@ -42,6 +42,7 @@ def rate_site(db,site_id,lock=False):
 
 
 def renewal(end):
+    if not end: return 'UNSCHEDULED'
     days=(end-business_date()).days
     return 'EXPIRED' if days<0 else 'EXPIRING_30' if days<=30 else 'EXPIRING_60' if days<=60 else 'NORMAL'
 
@@ -76,7 +77,7 @@ def validate_contract(db,data,row=None):
     if row:
         for rate in db.query(SiteRateCard).filter_by(contract_id=row.id,is_active=True).all():
             end=rate.effective_to
-            if rate.effective_from<data.contract_start_date or not end or end>data.contract_end_date:
+            if not data.contract_start_date or not data.contract_end_date or rate.effective_from<data.contract_start_date or not end or end>data.contract_end_date:
                 raise HTTPException(409,'Contract dates must cover every active rate card. Update rate validity first.')
             vertical='HEALTHCARE' if rate.vertical=='NURSING' else rate.vertical
             if vertical not in data.service_verticals: raise HTTPException(409,'The contract must retain services used by active rate cards.')
@@ -175,7 +176,7 @@ def history(contract_id:int,db:Session=Depends(get_db),user=Depends(reader)):
 
 
 @router.post('',status_code=201)
-def create_contract(data:ContractProfile,db:Session=Depends(get_db),user=Depends(require_admin)):
+def create_contract(data:NewContract,db:Session=Depends(get_db),user=Depends(require_admin)):
     validate_contract(db,data);row=ClientContract(version=1);save_contract(row,data);db.add(row)
     try:
         db.flush();result=contract_response(db,row);audit(db,user,'CREATE_CONTRACT',result,contract_id=row.id);db.commit();return result

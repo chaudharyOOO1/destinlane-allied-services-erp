@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
@@ -15,6 +15,7 @@ from app.api.deps import require_accounts_or_admin, require_hr_or_admin
 from app.core.database import get_db
 from app.api.deps import require_management, require_payroll, require_roles
 from app.models.enums import UserRole
+from app.models.company import CompanySettings
 from app.services.company import company_document_profile
 
 router = APIRouter()
@@ -25,19 +26,27 @@ def _money(value):
 
 
 
+@router.get("/billing/branches")
+def billing_branches(db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    company = db.get(CompanySettings, 1)
+    return [{"code": b["code"], "name": b["name"]} for b in
+            (company.profile.get("branches", []) if company else [])]
+
+
 @router.get("/billing/invoices")
-def list_billing_invoices(db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+def list_billing_invoices(branch: str | None = None, db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     """Billing-only directory; finance ledgers are deliberately outside this response.
 
     The request permission mapper enforces billing.view separately from finance.view.
     Keep these invoice fields explicit so new account-ledger data cannot leak through.
     """
     rows = db.execute(text("""select i.id,i.client_id,c.company_name as client_name,
-      i.invoice_number,i.billing_month,i.issue_date,i.due_date,i.subtotal,i.tax_rate,
+      i.billing_branch,i.service_start,i.service_end,i.invoice_number,i.billing_month,i.issue_date,i.due_date,i.subtotal,i.tax_rate,
       i.cgst,i.sgst,i.igst,i.tax_amount,i.total_amount,i.status,i.clearance_status,
       i.notes,i.created_at,i.updated_at
       from invoices i join clients c on c.id=i.client_id
-      order by i.issue_date desc,i.id desc""")).mappings().all()
+      where cast(:branch as text) is null or i.billing_branch=:branch
+      order by i.issue_date desc,i.id desc""").bindparams(branch=branch)).mappings().all()
     return [dict(row) for row in rows]
 
 
@@ -263,6 +272,19 @@ def render_salary_slip(db, row):
 def generate_attendance_invoice(payload: dict, db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     billing_month = _month(str(payload.get("month", "")))
     month_end = date(billing_month.year, billing_month.month, monthrange(billing_month.year,billing_month.month)[1])
+    start, end = billing_month, month_end
+    custom = 'service_start' in payload or 'service_end' in payload
+    if custom:
+        try:
+            start = date.fromisoformat(payload['service_start'])
+            end = date.fromisoformat(payload['service_end'])
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, 'Choose valid start and end dates.') from None
+        if not billing_month <= start <= month_end or end < start:
+            raise HTTPException(422, 'Start in the billing month and end on or after the start date.')
+    tax_mode = payload.get('gst_mode', 'AUTO')
+    if tax_mode not in ('AUTO', 'INTRA', 'INTER', 'NONE'):
+        raise HTTPException(422, 'Choose a valid GST treatment.')
     # The selector is optional, but any supplied ID must be a positive DB integer.
     # Validate it before querying to avoid uncaught ValueError/overflow HTTP 500s.
     raw_client_id = payload.get("client_id")
@@ -278,9 +300,19 @@ def generate_attendance_invoice(payload: dict, db: Session = Depends(get_db), cu
         if not 1 <= client_id <= 2147483647:
             raise HTTPException(422, "client_id must be a positive integer")
     filters = " and s.client_id=:client_id" if client_id is not None else ""
-    params = {"start":billing_month,"end":month_end}
+    if (custom or tax_mode != 'AUTO') and client_id is None:
+        raise HTTPException(422, 'Select a client for this billing run.')
+    params = {"start":start,"end":end}
     if client_id is not None: params["client_id"]=client_id
+    branch = payload.get('branch')
+    if branch is not None:
+        if not isinstance(branch, str) or not branch.strip():
+            raise HTTPException(422, 'Choose a valid branch.')
+        filters += " and coalesce(nullif(s.branch,''),c.branch)=:branch"
+        params["branch"] = branch
     rows = db.execute(text(f"""select s.id site_id,s.site_name,s.client_id,c.company_name,c.branch_region,s.branch_region site_region,
+      coalesce(nullif(s.branch,''),c.branch) billing_branch, c.branch client_branch,
+      array_agg(distinct coalesce(terms.credit_terms_days,c.credit_terms_days)) credit_days,
       count(a.id) filter (where a.status::text in ('present','PRESENT','late','LATE')) present_days,
       coalesce(sum(a.overtime_hours),0) overtime_hours,
       coalesce(sum(coalesce(rc.daily_rate,0)),0) service_value,
@@ -291,20 +323,54 @@ def generate_attendance_invoice(payload: dict, db: Session = Depends(get_db), cu
       left join site_rate_cards rc on rc.site_id=s.id and rc.vertical=coalesce(sp.vertical,'SECURITY') and rc.category=coalesce(sp.category,'STAFF') and rc.is_active=true
         and rc.effective_from<=a.attendance_date and (rc.effective_to is null or rc.effective_to>=a.attendance_date)
         and (rc.contract_id is null or exists(select 1 from client_contracts cc where cc.id=rc.contract_id and cc.status in ('ACTIVE','RENEWED','EXPIRED','TERMINATED') and a.attendance_date between cc.contract_start_date and cc.contract_end_date))
+      left join client_contracts terms on terms.id=coalesce(rc.contract_id,s.contract_id)
+        and terms.client_id=s.client_id and a.attendance_date between terms.contract_start_date and terms.contract_end_date
       where a.attendance_date between :start and :end and a.verification_status='VERIFIED' and a.check_out_time is not null and a.status in ('present','late','PRESENT','LATE'){filters}
-      group by s.id,s.site_name,s.client_id,c.company_name,c.branch_region,s.branch_region"""),params).mappings().all()
-    generated=[]
-    for row in rows:
-        subtotal=round(float(row["service_value"] or 0)+float(row["overtime_value"] or 0),2)
+      group by s.id,s.site_name,s.client_id,c.company_name,c.branch_region,s.branch_region,c.branch,s.branch"""),params).mappings().all()
+    generated, skipped = [], []
+    penny = Decimal('0.01')
+    for row in sorted(rows, key=lambda item: item['site_id']):
+        subtotal = (Decimal(row['service_value']) + Decimal(row['overtime_value'])).quantize(penny, ROUND_HALF_UP)
         if subtotal<=0: continue
         client_region=(row["branch_region"] or "").upper()
         site_state=(row["site_region"] or row["branch_region"] or "").upper()
-        intra=client_region==site_state
-        tax=round(subtotal*0.18,2); cgst=round(tax/2,2) if intra else 0; sgst=round(tax/2,2) if intra else 0; igst=tax if not intra else 0
-        invoice_number=f"AUTO-{billing_month.strftime('%Y%m')}-{row['site_id']}"
-        data={"client_id":row["client_id"],"invoice_number":invoice_number,"billing_month":billing_month.isoformat()[:7],"issue_date":business_date(),"due_date":max(business_date(),month_end),
-          "subtotal":subtotal,"tax_rate":18,"cgst":cgst,"sgst":sgst,"igst":igst,"tax_amount":tax,"total_amount":subtotal+tax,
-          "status":"DRAFT","clearance_status":"PENDING","notes":f"Auto-generated from approved attendance for {row['site_name']}"}
+        # Serialize distinct periods too. Legacy monthly invoices encode site and month in their number.
+        site = row['site_id']
+        db.execute(text("select id from sites where id=:site for update"), {'site':site})
+        prior = db.execute(text("""
+            select invoice_number from invoices where
+              (service_site_id=:site and service_start<=:end and service_end>=:start)
+              or (service_site_id is null and invoice_number ~ '^AUTO-[0-9]{6}-[0-9]+$'
+                  and split_part(invoice_number,'-',3)=cast(:site as text)
+                  and split_part(invoice_number,'-',2) between :first and :last)
+            limit 1
+        """), {'site':site, 'start':start, 'end':end,
+               'first':start.strftime('%Y%m'), 'last':end.strftime('%Y%m')}).scalar()
+        if prior:
+            skipped.append({'site':row['site_name'], 'invoice':prior})
+            continue
+        if not row['client_branch'] or not row['billing_branch']:
+            raise HTTPException(422, 'Assign the client to a branch before billing.')
+        if tax_mode == 'AUTO' and (not client_region or not row['site_region']):
+            raise HTTPException(422, 'Regions are incomplete. Choose an explicit GST treatment.')
+        if len(row['credit_days']) != 1:
+            raise HTTPException(422, 'Payment terms changed. Generate separate service periods.')
+        credit_days = row['credit_days'][0]
+        issued = business_date()
+        due = issued + timedelta(days=credit_days) if credit_days is not None else max(issued,end)
+        intra = tax_mode == 'INTRA' or (tax_mode == 'AUTO' and client_region == site_state)
+        rate = 0 if tax_mode == 'NONE' else 18
+        tax = (subtotal * rate / 100).quantize(penny, ROUND_HALF_UP)
+        cgst = (tax / 2).quantize(penny, ROUND_HALF_UP) if intra else 0
+        sgst = tax - cgst if intra else 0
+        igst = 0 if intra else tax
+        period = f"{start:%Y%m%d}-{end:%Y%m%d}" if custom else f"{billing_month:%Y%m}"
+        invoice_number = f"AUTO-{period}-{site}"
+        data={"client_id":row["client_id"],"invoice_number":invoice_number,"billing_month":billing_month.isoformat()[:7],
+          "service_site_id":site,"service_start":start,"service_end":end,
+          "billing_branch":row["billing_branch"],"issue_date":issued,"due_date":due,
+          "subtotal":subtotal,"tax_rate":rate,"cgst":cgst,"sgst":sgst,"igst":igst,"tax_amount":tax,"total_amount":subtotal+tax,
+          "status":"DRAFT","clearance_status":"PENDING","notes":f"Approved attendance for {row['site_name']} ({start} to {end}). GST: {tax_mode}."}
         # A unique invoice number also protects parallel retries; a separate
         # SELECT-before-INSERT leaves a race that may otherwise surface as HTTP 500.
         cols=", ".join(data); binds=", ".join(f":{k}" for k in data)
@@ -315,4 +381,4 @@ def generate_attendance_invoice(payload: dict, db: Session = Depends(get_db), cu
         if invoice is not None:
             generated.append(dict(invoice))
     db.commit()
-    return {"month":billing_month.isoformat()[:7],"invoices_created":len(generated),"invoices":generated}
+    return {"month":billing_month.isoformat()[:7],"invoices_created":len(generated),"invoices":generated,"skipped":skipped}

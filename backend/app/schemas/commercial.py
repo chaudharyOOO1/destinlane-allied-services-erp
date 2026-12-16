@@ -1,3 +1,4 @@
+from uuid import uuid4
 import re
 from datetime import date
 from app.core.business_time import business_date
@@ -20,10 +21,10 @@ class ShiftRequirements(StrictProfile):
 class SiteProfile(StrictProfile):
     client_id: int = Field(ge=1)
     site_name: str = Field(min_length=2, max_length=255)
-    address: str = Field(min_length=5, max_length=1500)
-    city: str = Field(min_length=2, max_length=100)
-    state: str = Field(min_length=2, max_length=100)
-    postal_code: str = Field(pattern=r'^[1-9][0-9]{5}$')
+    address: str = Field(default='', max_length=1500)
+    city: str = Field(default='', max_length=100)
+    state: str = Field(default='', max_length=100)
+    postal_code: str = Field(default='', pattern=r'^(?:[1-9][0-9]{5})?$')
     branch: str = Field(default='', max_length=100)
     contract_id: int | None = Field(default=None, ge=1)
     contact_person: str = Field(default='', max_length=150)
@@ -62,10 +63,10 @@ class SiteUpdate(StrictProfile):
 class ContractProfile(StrictProfile):
     client_id: int = Field(ge=1)
     contract_number: str = Field(min_length=2, max_length=100)
-    contract_start_date: date
-    contract_end_date: date
-    billing_cycle: Literal['MONTHLY','FORTNIGHTLY','WEEKLY'] = 'MONTHLY'
-    credit_terms_days: int = Field(default=30, ge=0, le=365)
+    contract_start_date: date | None = None
+    contract_end_date: date | None = None
+    billing_cycle: Literal['UNDECIDED','DAILY','ONE_TIME','CUSTOM','WEEKLY','FORTNIGHTLY','MONTHLY'] = 'UNDECIDED'
+    credit_terms_days: int | None = Field(default=None, ge=0, le=365)
     wage_indexation_percent: Decimal = Field(default=0, ge=0, le=100, decimal_places=3)
     status: Literal['DRAFT','ACTIVE','EXPIRED','RENEWED','TERMINATED'] = 'DRAFT'
     renewal_notes: str = Field(default='', max_length=3000)
@@ -79,21 +80,32 @@ class ContractProfile(StrictProfile):
     @classmethod
     def reference(cls, value): return value.upper()
 
-    @field_validator('signed_date', mode='before')
+    @field_validator('contract_start_date','contract_end_date','signed_date', mode='before')
     @classmethod
     def optional_date(cls, value): return None if value == '' else value
 
     @model_validator(mode='after')
     def coherent(self):
-        if self.contract_end_date < self.contract_start_date:
+        if self.status != 'DRAFT' and not (self.contract_start_date and self.contract_end_date):
+            raise ValueError('Enter service dates before activating or closing a contract.')
+        if self.contract_start_date and self.contract_end_date and self.contract_end_date < self.contract_start_date:
             raise ValueError('Contract end date must follow its start date.')
-        if self.signed_date and self.signed_date > self.contract_end_date:
+        if self.signed_date and self.contract_end_date and self.signed_date > self.contract_end_date:
             raise ValueError('Signing date cannot follow contract expiry.')
         if len(set(self.service_verticals)) != len(self.service_verticals):
             raise ValueError('Choose each service once.')
         if self.status in {'ACTIVE','RENEWED'} and not self.service_verticals:
             raise ValueError('Select at least one service for an active contract.')
         return self
+
+
+class NewContract(ContractProfile):
+    @model_validator(mode='before')
+    @classmethod
+    def internal_reference(cls, data):
+        if isinstance(data, dict) and not str(data.get('contract_number', '')).strip():
+            return {**data, 'contract_number': 'JOB-' + uuid4().hex[:12].upper()}
+        return data
 
 
 class ContractUpdate(StrictProfile):
