@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
+import InvoiceMail from '../modals/InvoiceMail';
 import MainLayout from '../layouts/MainLayout';
 import StatCard from '../components/StatCard';
 import FilterBar from '../components/FilterBar';
 import Table from '../components/Table';
 import StatusBadge from '../components/StatusBadge';
+import Modal from '../components/Modal';
 import DetailDrawer from '../components/DetailDrawer';
 import DailyOdcModal from '../modals/DailyOdcModal';
 import DirectInvoiceModal from '../modals/DirectInvoiceModal';
@@ -19,8 +21,14 @@ export default function InvoicesView() {
   const {user}=useAuth();
   const {can}=useAccess();
   const role=user.role;
+  const canIssue = can('billing.edit');
+  const [review,setReview] = useState(null);
+  const [issuing,setIssuing] = useState(false);
+  const [issueError,setIssueError] = useState('');
+  const submitting = useRef(false);
   const canCreate = can('billing.create');
-  const canLoadClients = canCreate && can('clients.view');
+  const [mail,setMail]=useState(null);
+  const canLoadClients = (canCreate || canIssue) && can('clients.view');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [lookupWarning, setLookupWarning] = useState('');
@@ -62,6 +70,45 @@ export default function InvoicesView() {
 
   function handleSaveInvoices(saved) {
     setInvoices(current => [...saved, ...current.filter(invoice => !saved.some(row => row.id === invoice.id))]);
+  }
+
+  function issueButton(row) {
+    if (row && row.status!=='DRAFT') {
+      const history=row.mail_history || [];
+      const eligible=canIssue && ['SENT','OVERDUE'].includes(row.status) && row.clearance_status!=='PAID';
+      return <div className="text-xs text-slate-600">
+        {history.length>0 && <details className="mb-1">
+          <summary className="cursor-pointer text-teal-800">Already sent to customer · {formatDate(history[0].confirmed_at)}
+            {history.length>1 && ' · Reminders: '+(history.length-1)}</summary>
+          {history.map((h,i)=><p key={i} className="break-all">{i?'Reminder':'Invoice'} · {h.recipient} · {new Date(h.confirmed_at).toLocaleString('en-IN')}</p>)}
+        </details>}
+        {eligible && <button className="whitespace-nowrap rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white"
+          onClick={()=>{setSelectedInvoice(null);setMail(row);}}>{history.length?'Send reminder':'Send to customer'}</button>}
+      </div>;
+    }
+    if (!row || row.status!=='DRAFT' || (row.clearance_status && row.clearance_status!=='PENDING')) return null;
+    if (!canIssue) return <span className="text-xs text-slate-500">Billing edit permission needed to issue</span>;
+    return <button type="button" className="whitespace-nowrap rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+      onClick={()=>{setSelectedInvoice(null);setIssueError('');setReview(row);}}>Issue invoice</button>;
+  }
+
+  async function confirmIssue() {
+    if (submitting.current || !review) return;
+    submitting.current=true;
+    setIssuing(true);
+    try {
+      const {data}=await api.patch('/erp/billing/invoices/'+review.id+'/issue',{updated_at:review.updated_at});
+      const issued={...review,...data};
+      setInvoices(rows=>rows.map(row=>row.id===issued.id?issued:row));
+      setReview(null);
+      setPrintingInvoice(issued);
+    } catch (err) {
+      const detail=err.response?.data?.detail;
+      setIssueError(typeof detail==='string'?detail:'Could not confirm issuance. Refresh and check the invoice status before retrying.');
+    } finally {
+      submitting.current=false;
+      setIssuing(false);
+    }
   }
 
   const branchNames = new Map(branches.map(b => [b.code, b.name]));
@@ -138,7 +185,7 @@ export default function InvoicesView() {
       render: (row) => (
         <div>
           <span className="font-mono text-xs font-bold text-teal-700">{row.invoice_number}</span>
-          <p className="text-[10px] text-slate-500 font-mono">Issued: {formatDate(row.issue_date)}</p>
+          <p className="text-[10px] text-slate-500 font-mono">{row.status==='DRAFT'?'Draft date':'Issued'}: {formatDate(row.issue_date)}</p>
           <p className="text-xs text-slate-600">Due {formatDate(row.due_date)}</p>
         </div>
       ),
@@ -179,7 +226,7 @@ export default function InvoicesView() {
       id: 'status',
       header: 'Invoice status',
       accessorKey: 'status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge status={row.status==='SENT'?'ISSUED':row.status} />,
     },
     {
       id: 'clearance',
@@ -191,6 +238,7 @@ export default function InvoicesView() {
       header: 'Actions',
       render: (row) => (
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {issueButton(row)}
           <button
             onClick={() => setPrintingInvoice(row)}
             className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-slate-100 transition-colors"
@@ -289,7 +337,7 @@ export default function InvoicesView() {
             options: [
               { value: 'ALL', label: 'All Invoice Statuses' },
               { value: 'DRAFT', label: 'Draft' },
-              { value: 'SENT', label: 'Sent / Issued' },
+              { value: 'SENT', label: 'Issued' },
               { value: 'PAID', label: 'Paid & Settled' },
               { value: 'OVERDUE', label: 'Overdue' },
               { value: 'CANCELLED', label: 'Cancelled' },
@@ -325,7 +373,8 @@ export default function InvoicesView() {
         subtitle={`Invoice #: ${selectedInvoice?.invoice_number} | Month: ${selectedInvoice?.billing_month}`}
         data={selectedInvoice}
         type="TAX INVOICE"
-        actions={
+        actions={<>
+          {issueButton(selectedInvoice)}
           <button
             onClick={() => {
               setPrintingInvoice(selectedInvoice);
@@ -336,8 +385,32 @@ export default function InvoicesView() {
             <Printer className="w-3.5 h-3.5" />
             <span>Printable PDF</span>
           </button>
-        }
+        </>}
       />
+
+      {mail&&<InvoiceMail invoice={mail} client={clients.find(c=>c.id===mail.client_id)}
+        onClose={()=>setMail(null)} onSaved={saved=>{
+          setInvoices(rows=>rows.map(row=>row.id===saved.id?saved:row));
+          setMail(null);
+        }}/>}
+      {review&&<Modal isOpen title="Issue this invoice?" onClose={()=>{if(!submitting.current)setReview(null);}}>
+        <div className="space-y-4 text-sm text-slate-700">
+          <div className="space-y-1 rounded-lg bg-slate-50 p-4">
+            <strong>{review.client_name} · {formatCurrency(review.total_amount)}</strong>
+            <p className="break-all">{review.invoice_number}</p>
+            <p>{review.branch_name} · Invoice date {formatDate(review.issue_date)} · Due {formatDate(review.due_date)}</p>
+          </div>
+          <p>This finalizes the existing draft and opens its printable invoice. Payment stays pending. Save the PDF, then close the preview and select Send to customer.</p>
+          {issueError&&<p role="alert" className="text-rose-700">{issueError}</p>}
+          <div className="flex justify-end gap-3">
+            <button type="button" disabled={issuing} onClick={()=>setReview(null)}>Cancel</button>
+            {issueError?<button onClick={()=>{setReview(null);loadData();}}>Refresh invoices</button>:
+              <button type="button" className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white" onClick={confirmIssue} disabled={issuing}>
+                {issuing?'Issuing…':'Confirm issue'}
+              </button>}
+          </div>
+        </div>
+      </Modal>}
 
       {directMode==='ODC'?<DailyOdcModal clients={clients} branches={branches} branch={branch}
         onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>:

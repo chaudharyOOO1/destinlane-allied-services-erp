@@ -2,7 +2,7 @@
 import hashlib
 import json
 from app.models.company import CompanySettings
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
@@ -359,3 +359,55 @@ def invoice_issuer(db: Session = Depends(get_db), current_user=Depends(require_a
     company = db.get(CompanySettings, 1)
     profile = company.profile if company else {}
     return {field:profile.get(field,'') for field in ('cin','pan')}
+
+
+class IssueInvoice(Command):
+    updated_at: datetime
+
+
+@router.patch('/billing/invoices/{invoice_id}/issue')
+def issue_invoice(invoice_id: int, payload: IssueInvoice, db: Session = Depends(get_db),
+                  current_user=Depends(require_accounts_or_admin)):
+    """Finalize the reviewed draft locally. SENT is the ERP's issued status."""
+    row = db.execute(text("""
+        update invoices set status='SENT', updated_at=clock_timestamp()
+        where id=:id and status='DRAFT' and updated_at=:revision
+          and coalesce(clearance_status,'PENDING')='PENDING'
+        returning id, invoice_number, status, clearance_status, issue_date, due_date, updated_at
+    """), {'id':invoice_id, 'revision':payload.updated_at}).mappings().first()
+    if not row:
+        raise HTTPException(409, 'This draft changed or is no longer pending. Refresh and review its current status.')
+    result = dict(row)
+    db.commit()
+    return result
+
+
+class MailConfirmation(IssueInvoice):
+    kind: Literal['invoice','reminder']
+    recipient: str = Field(max_length=254, pattern=r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
+
+
+@router.patch('/billing/invoices/{invoice_id}/confirm-mail')
+def confirm_invoice_mail(invoice_id: int, payload: MailConfirmation, db: Session = Depends(get_db),
+                         current_user=Depends(require_accounts_or_admin)):
+    """Record the operator's confirmation only. Never dispatch mail on retry."""
+    row = db.execute(text("""
+        update invoices set updated_at=clock_timestamp()
+        where id=:id and updated_at=:revision and status in ('SENT','OVERDUE')
+          and coalesce(clearance_status,'PENDING') in ('PENDING','PARTIAL')
+        returning updated_at
+    """), {'id':invoice_id,'revision':payload.updated_at}).first()
+    if not row:
+        raise HTTPException(409,'Refresh invoices and check the current payment and send history.')
+    sent = db.execute(text('select 1 from invoice_mail_history where invoice_id=:id limit 1'),
+                      {'id':invoice_id}).first()
+    if bool(sent) != (payload.kind=='reminder'):
+        raise HTTPException(409,'Confirm the original invoice once before recording reminders.')
+    event = db.execute(text("""
+        insert into invoice_mail_history(invoice_id,kind,recipient,confirmed_by)
+        values(:id,:kind,:recipient,:actor) returning kind,recipient,confirmed_at
+    """), {'id':invoice_id,'kind':payload.kind,'recipient':payload.recipient,
+           'actor':current_user.id}).mappings().one()
+    result = {'updated_at':row.updated_at,'event':dict(event)}
+    db.commit()
+    return result

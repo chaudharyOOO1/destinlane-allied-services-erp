@@ -153,3 +153,40 @@ def test_minimal_odc_setup_postgres(postgres_workflow):
     site = http.post(base+'sites',headers=hdr,json={'site_name':'ODC One Site','client_id':client['id']})
     assert site.status_code == 201, site.text
     assert site.json()['branch'] == 'BR-1'
+
+
+def test_issue_saved_draft_once(postgres_workflow):
+    bootstrap_invoice(postgres_workflow)
+    http, sessions, _, _, _, _, hr_id, *_ = postgres_workflow
+    hdr = auth(http)
+    base = '/api/v1/erp/billing/invoices'
+    draft = http.get(base,headers=hdr).json()[0]
+    url = f"{base}/{draft['id']}/issue"
+    payload = {'updated_at':draft['updated_at']}
+    assert http.patch(url,json=payload).status_code == 401
+    assert http.patch(url,headers=auth(http,'TEST-HR'),json=payload).status_code == 403
+    assert http.patch(url,headers=hdr,json={**payload,'status':'PAID'}).status_code == 422
+    assert http.patch(url,headers=hdr,json={'updated_at':'2020-01-01T00:00:00Z'}).status_code == 409
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _:http.patch(url,headers=hdr,json=payload).status_code,range(2)))
+    assert sorted(results)==[200,409]
+    rows = http.get(base,headers=hdr).json()
+    assert len(rows)==1 and rows[0]['status']=='SENT' and rows[0]['clearance_status']=='PENDING'
+    for key in ('id','invoice_number','total_amount','issue_date','due_date','billing_branch','notes'):
+        assert rows[0][key]==draft[key]
+    assert http.patch(url,headers=hdr,json={'updated_at':rows[0]['updated_at']}).status_code==409
+    mail = f"{base}/{draft['id']}/confirm-mail"
+    fields = dict(updated_at=rows[0]['updated_at'],kind='invoice',recipient='billing@example.org')
+    assert http.patch(mail,headers=auth(http,'TEST-HR'),json=fields).status_code==403
+    assert http.patch(mail,headers=hdr,json={**fields,'kind':'reminder'}).status_code==409
+    first=http.patch(mail,headers=hdr,json=fields)
+    assert first.status_code==200, first.text
+    assert http.patch(mail,headers=hdr,json=fields).status_code==409
+    fields['updated_at']=first.json()['updated_at']
+    assert http.patch(mail,headers=hdr,json=fields).status_code==409
+    fields['kind']='reminder'
+    assert http.patch(mail,headers=hdr,json=fields).status_code==200
+    assert http.patch(mail,headers=hdr,json=fields).status_code==409
+    saved=http.get(base,headers=hdr).json()[0]
+    assert [item['kind'] for item in saved['mail_history']]==['invoice','reminder']
+    assert saved['clearance_status']=='PENDING'

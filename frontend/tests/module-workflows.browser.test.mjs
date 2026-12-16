@@ -406,3 +406,37 @@ test('Daily actuals print separately from the optional personnel list',async()=>
     if(process.env.ODC_PROOF) await page.pdf({path:process.env.ODC_PROOF+'-summary.pdf',preferCSSPageSize:true,printBackground:true});
   }finally{await browser.close();}
 });
+
+test('Issue, review mail drafts and confirm external sends separately', async()=>{
+  const browser=await launch();
+  try{
+    const page=await browser.newPage();
+    let writes=0;
+    await intercept(page,'billing',(req,path)=>{
+      if(path==='/erp/billing/invoices') return {data:[{id:3,client_id:1,client_name:'Test Hotel',invoice_number:'TEST-03',status:'DRAFT',updated_at:'v1',total_amount:24000,subtotal:24000,issue_date:'2026-12-16',due_date:'2026-12-19'}]};
+      if(path==='/erp/clients')return {data:[{id:1,contact_email:'client@example.org'}]};
+      if(path.endsWith('/issue'))return {data:{status:'SENT',updated_at:'v2'}};
+      if(path.endsWith('/confirm-mail')){
+        writes++;
+        return {data:{event:{...JSON.parse(req.postData()),confirmed_at:'2026-12-16T10:00:00Z'},updated_at:'v3'}};
+      }
+      return {data:[]};
+    });
+    await page.goto(origin+'/billing');
+    await button(page,'Issue invoice');
+    await button(page,'Confirm issue');
+    await page.waitForSelector('article.invoice-print-sheet');
+    await page.keyboard.press('Escape');
+    await button(page,'Send to customer');
+    await page.waitForSelector('textarea');
+    assert.match(await page.$eval('textarea',el=>el.value),/attached invoice TEST-03/);
+    assert.equal(writes,0);
+    await button(page,'I sent the invoice');
+    await button(page,'Send reminder');
+    await page.waitForSelector('textarea');
+    assert.match(await page.$eval('textarea',el=>el.value),/outstanding balance/);
+    await button(page,'I sent the reminder');
+    await page.waitForFunction(()=>document.body.innerText.includes('Reminders: 1'));
+    assert.equal(writes,2);
+  }finally{await browser.close();}
+});

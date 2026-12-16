@@ -44,6 +44,8 @@ def list_billing_invoices(branch: str | None = None, db: Session = Depends(get_d
       i.billing_branch,i.service_start,i.service_end,i.invoice_number,i.billing_month,i.issue_date,i.due_date,i.subtotal,i.tax_rate,
       i.cgst,i.sgst,i.igst,i.tax_amount,i.total_amount,i.status,i.clearance_status,
       i.notes,i.created_at,i.updated_at,
+      (select jsonb_agg(jsonb_build_object('kind',h.kind,'recipient',h.recipient,'confirmed_at',h.confirmed_at) order by h.id)
+       from invoice_mail_history h where h.invoice_id=i.id) mail_history,
       (select jsonb_agg(jsonb_build_object('day',d.service_day,'headcount',d.headcount,'rate',d.rate)
              order by d.service_day) from odc_invoice_days d where d.invoice_id=i.id) odc_days
       from invoices i join clients c on c.id=i.client_id
