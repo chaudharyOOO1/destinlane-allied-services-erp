@@ -1,5 +1,5 @@
 """Operational accounts writes. MD double-entry books use their own service."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +10,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_accounts_or_admin
 from app.core.business_time import business_date
 from app.core.database import get_db
+from app.models.commercial import ClientContract
+from app.models.client import Client
+from app.models.site import Site
+from app.models.invoice import Invoice
+from app.schemas.commercial import OdcWork
 
 router = APIRouter()
 Money = Annotated[Decimal, Field(ge=0, le=99999999, max_digits=10, decimal_places=2)]
@@ -99,6 +104,8 @@ def insert(db, table, data):
 
 @router.post('/accounts/invoices')
 def create_invoice(payload:InvoiceCreate, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    if payload.invoice_number.upper().startswith(('ODC-', 'AUTO-')):
+        raise HTTPException(422, 'Use a manual invoice reference.')
     data = payload.model_dump(exclude={'tax_mode'})
     branch = db.execute(text('select branch from clients where id=:id'), {'id':payload.client_id}).scalar()
     if not branch:
@@ -113,6 +120,10 @@ def create_invoice(payload:InvoiceCreate, db:Session=Depends(get_db), current_us
                     {'client':payload.client_id, 'branch':branch}).scalar():
         raise HTTPException(422, 'Select the work site for this multi-branch client.')
     data['billing_branch'] = branch
+    return save_invoice(db, payload, data)
+
+
+def save_invoice(db, payload, data):
     tax = (payload.subtotal * payload.tax_rate / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
     cgst = (tax/2).quantize(Decimal('.01'), rounding=ROUND_HALF_UP) if payload.tax_mode=='INTRA' else Decimal(0)
     data.update(cgst=cgst, sgst=tax-cgst if payload.tax_mode=='INTRA' else Decimal(0),
@@ -136,3 +147,94 @@ def create_expense(payload:ExpenseCreate, db:Session=Depends(get_db), current_us
 @router.post('/accounts/bookkeeping')
 def create_bookkeeping_entry(payload:BookkeepingCreate, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     return insert(db,'bookkeeping_ledger',payload.model_dump())
+
+
+class DirectDraft(Command):
+    client_id: int = Field(gt=0, le=2147483647)
+    odc_id: int | None = Field(default=None, gt=0, le=2147483647)
+    version: int | None = Field(default=None, gt=0)
+    site_id: int | None = Field(default=None, gt=0, le=2147483647)
+    invoice_number: str = Field(default='', max_length=100)
+    service_date: date | None = None
+    description: str = Field(default='', max_length=2000)
+    quantity: int = Field(default=1, ge=1, le=10000, strict=True)
+    rate: Money | None = None
+    gst: Literal['INTRA','INTER','NONE']
+    include_names: bool = False
+    branch: str = Field(min_length=1, max_length=100)
+
+
+@router.get('/billing/direct-options')
+def direct_options(db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    # Return only billing fields. Worker names stay in the contract until explicitly included.
+    jobs = []
+    for job in db.query(ClientContract).filter(ClientContract.status.in_(['ACTIVE','RENEWED'])).all():
+        work = (job.profile or {}).get('odc')
+        if work:
+            jobs.append({'id':job.id, 'client_id':job.client_id, 'version':job.version,
+                         'reference':job.contract_number, 'date':job.contract_start_date,
+                         'branch':work['branch'], 'quantity':work['headcount'], 'rate':work.get('rate'),
+                         'credit_terms_days':job.credit_terms_days})
+    billed = {num for num, in db.query(Invoice.invoice_number).filter(Invoice.invoice_number.like('ODC-%'))}
+    return {'jobs':[j for j in jobs if f"ODC-{j['id']}" not in billed],
+            'sites':[{'id':s.id,'name':s.site_name,'client_id':s.client_id,'branch':s.branch}
+                     for s in db.query(Site).filter_by(is_active=True)]}
+
+
+@router.post('/billing/direct', status_code=201)
+def direct_invoice(payload:DirectDraft, db:Session=Depends(get_db), current_user=Depends(require_accounts_or_admin)):
+    client = db.get(Client, payload.client_id)
+    if not client or not client.is_active or not client.branch:
+        raise HTTPException(422, 'Select an active client with a branch.')
+    issued = business_date()
+    days = client.credit_terms_days
+    rate = payload.rate
+    if payload.odc_id:
+        job = db.query(ClientContract).filter_by(id=payload.odc_id,client_id=client.id).with_for_update().first()
+        if not job or not (job.profile or {}).get('odc') or job.status not in ('ACTIVE','RENEWED'):
+            raise HTTPException(422, 'Select an active ODC job for this client.')
+        if payload.version != job.version:
+            raise HTTPException(409, 'Job changed. Reopen the form to review the current details.')
+        work = OdcWork.model_validate(job.profile['odc'])
+        branch, quantity, day = work.branch, work.headcount, job.contract_start_date
+        rate = work.rate or rate
+        days = job.credit_terms_days if job.credit_terms_days is not None else days
+        number = f'ODC-{job.id}'
+        if db.query(Invoice.id).filter_by(invoice_number=number).first():
+            raise HTTPException(409, 'This ODC job has already been invoiced.')
+        description = f"ODC · {job.contract_number} · {job.profile.get('scope_of_work','')}".rstrip(' ·')
+        if payload.include_names:
+            description += '\nPersonnel: ' + ', '.join(work.names)
+    else:
+        day, quantity, description = payload.service_date, payload.quantity, payload.description
+        number = payload.invoice_number
+        if not day or not description or not number or number.upper().startswith(('AUTO-','ODC-')):
+            raise HTTPException(422, 'Enter a manual reference, service date and work description.')
+        branch = client.branch
+        if payload.site_id:
+            site = db.query(Site).filter_by(id=payload.site_id,client_id=client.id,is_active=True).first()
+            if not site:
+                raise HTTPException(422, 'Choose a site belonging to the selected client.')
+            branch = site.branch or branch
+            description = site.site_name + ' · ' + description
+            if site.contract_id:
+                contract = db.get(ClientContract,site.contract_id)
+                if (contract and contract.client_id==client.id and contract.status!='DRAFT'
+                        and contract.contract_start_date<=day<=contract.contract_end_date
+                        and contract.credit_terms_days is not None):
+                    days = contract.credit_terms_days
+    if branch != payload.branch:
+        raise HTTPException(409, 'Acting branch changed. Check the client, site or ODC job.')
+    if not rate or rate * quantity > 99999999:
+        raise HTTPException(422, 'Enter a positive rate within the invoice limit.')
+    due = issued + timedelta(days=days) if days is not None else max(issued,day)
+    data = dict(client_id=client.id, billing_branch=branch, invoice_number=number, issue_date=issued,
+                due_date=due, billing_month=day.strftime('%Y-%m'), service_start=day, service_end=day,
+                service_site_id=None if payload.odc_id else payload.site_id,
+                notes=f'{description}\n{quantity} × INR {rate:.2f}', status='DRAFT', clearance_status='PENDING')
+    invoice = InvoiceCreate(client_id=client.id, invoice_number=number, billing_month=data['billing_month'],
+                            issue_date=issued, due_date=due, subtotal=rate*quantity,
+                            tax_rate=0 if payload.gst=='NONE' else 18,
+                            tax_mode='INTER' if payload.gst=='INTER' else 'INTRA')
+    data.update(subtotal=invoice.subtotal, tax_rate=invoice.tax_rate)
+    return save_invoice(db, invoice, data)

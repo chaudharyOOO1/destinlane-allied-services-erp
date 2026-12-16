@@ -243,3 +243,70 @@ test('Acting branch filters unpaid invoices and scopes a one-day draft', async (
     assert.deepEqual(submitted, { client_id: 1, branch: 'DDN', month: '2026-10', service_start: '2026-10-22', service_end: '2026-10-22', gst_mode: 'NONE' });
   } finally { await browser.close(); }
 });
+
+test('ODC scope saves two names and a day without staff or roster selection', async () => {
+  const browser=await launch();
+  try {
+    const page=await browser.newPage();
+    let submitted;
+    await intercept(page,'contracts',(request,path)=>{
+      if(path==='/erp/contracts/options') return {data:{clients:[{id:1,company_name:'Local Hotel',branch:'DDN'}],sites:[],branches:[{code:'DDN',name:'Dehradun'}]}};
+      if(path==='/erp/contracts'){
+        if(request.method()==='POST') submitted=JSON.parse(request.postData());
+        return {data:[]};
+      }
+    });
+    await page.goto(origin+'/contracts');
+    await button(page,'Add contract');
+    await page.select('#scope-of-work-type','ODC');
+    await page.select('#client','1');
+    await page.select('#status','ACTIVE');
+    await page.type('#number-of-people','2');
+    await page.type('textarea','Local A\nLocal B');
+    await page.$eval('#service-date',el=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'2026-10-22');
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await button(page,'Save record');
+    await page.waitForFunction(()=>document.body.innerText.includes('Contract saved.'),{timeout:5000});
+    assert.deepEqual(submitted.odc,{headcount:2,names:['Local A','Local B'],rate:null,branch:'DDN'});
+    assert.equal(submitted.contract_start_date,submitted.contract_end_date);
+  } finally {await browser.close();}
+});
+
+for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printable draft',async()=>{
+  const browser=await launch();
+  try{
+    const page=await browser.newPage();
+    let data;
+    await intercept(page,'billing',(req,path)=>{
+      if(path==='/erp/billing/invoices')return {data:[]};
+      if(path==='/erp/billing/branches')return {data:[{code:'DDN',name:'Dehradun'}]};
+      if(path==='/erp/clients')return {data:[{id:1,company_name:'Test Hotel',branch:'DDN'}]};
+      if(path==='/erp/billing/direct-options')return {data:{sites:[],jobs:[{id:5,version:2,client_id:1,branch:'DDN',quantity:2,rate:'100',date:'2026-10-22',reference:'JOB5'}]}};
+      if(path==='/erp/billing/direct'){
+        data=JSON.parse(req.postData());
+        return {data:{id:7,client_id:1,billing_branch:'DDN',invoice_number:'LOCAL-5',status:'DRAFT',subtotal:200,total_amount:200,tax_amount:0,issue_date:'2026-10-22',due_date:'2026-10-22',billing_month:'2026-10'}};
+      }
+    });
+    await page.goto(origin+'/billing');
+    await button(page,mode+' invoice');
+    if(mode==='ODC'){
+      await page.waitForSelector('#odc-job');
+      await page.select('#odc-job','5');
+    }else{
+      await page.waitForSelector('#client');
+      await page.select('#client','1');
+      await page.type('#invoice-reference','LOCAL-5');
+      await page.type('#work-description','Event');
+      await page.type('[id^="unit-rate"]','200');
+    }
+    await page.select('#gst-treatment','NONE');
+    await button(page,'Save invoice draft');
+    await button(page,'View / print invoice');
+    await page.waitForFunction(()=>document.body.innerText.includes('Test Hotel')&&document.body.innerText.includes('Payment due on'),{timeout:5000});
+    assert.equal(data.branch,'DDN');
+    if(mode==='ODC')assert.equal(data.include_names,false);
+    else assert.equal(data.invoice_number,'LOCAL-5');
+  }finally{await browser.close();}
+});

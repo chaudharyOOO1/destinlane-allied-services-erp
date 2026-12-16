@@ -60,7 +60,21 @@ class SiteUpdate(StrictProfile):
     profile: SiteProfile
 
 
+class OdcWork(StrictProfile):
+    headcount: int = Field(ge=1, le=1000, strict=True)
+    names: list[str] = Field(default_factory=list, max_length=1000)
+    branch: str = Field(min_length=1, max_length=100)
+    rate: Decimal | None = Field(default=None, gt=0, le=99999999, decimal_places=2)
+
+    @model_validator(mode='after')
+    def check_names(self):
+        if len(self.names) > self.headcount or any(not n or len(n)>120 or not n.isprintable() for n in self.names):
+            raise ValueError('Enter one valid name per person, up to 120 characters each.')
+        return self
+
+
 class ContractProfile(StrictProfile):
+    odc: OdcWork | None = None
     client_id: int = Field(ge=1)
     contract_number: str = Field(min_length=2, max_length=100)
     contract_start_date: date | None = None
@@ -86,6 +100,13 @@ class ContractProfile(StrictProfile):
 
     @model_validator(mode='after')
     def coherent(self):
+        if self.odc:
+            self.billing_cycle = 'ONE_TIME'
+            if self.contract_end_date and self.contract_end_date != self.contract_start_date:
+                raise ValueError('Use a single service date for each ODC job.')
+            self.contract_end_date = self.contract_start_date
+            if self.status in {'ACTIVE','RENEWED'} and len(self.odc.names) != self.odc.headcount:
+                raise ValueError('Enter one name per person before activating ODC work.')
         if self.status != 'DRAFT' and not (self.contract_start_date and self.contract_end_date):
             raise ValueError('Enter service dates before activating or closing a contract.')
         if self.contract_start_date and self.contract_end_date and self.contract_end_date < self.contract_start_date:
@@ -94,7 +115,7 @@ class ContractProfile(StrictProfile):
             raise ValueError('Signing date cannot follow contract expiry.')
         if len(set(self.service_verticals)) != len(self.service_verticals):
             raise ValueError('Choose each service once.')
-        if self.status in {'ACTIVE','RENEWED'} and not self.service_verticals:
+        if self.status in {'ACTIVE','RENEWED'} and not self.odc and not self.service_verticals:
             raise ValueError('Select at least one service for an active contract.')
         return self
 

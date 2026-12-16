@@ -7,6 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import require_admin, get_current_active_user
 from app.core.database import get_db
 from app.models.client import Client
+from app.models.company import CompanySettings
+from app.models.invoice import Invoice
 from app.models.site import Site
 from app.models.commercial import ClientContract, SiteRateCard, CommercialHistory
 from app.schemas.commercial import NewContract, ContractProfile, ContractUpdate, RateProfile, RateUpdate
@@ -71,6 +73,14 @@ def validate_contract(db,data,row=None):
     client=db.get(Client,data.client_id)
     if not client or (not client.is_active and (not row or data.status not in {'EXPIRED','TERMINATED'})): raise HTTPException(422,'Choose an active client, or close its existing contract.')
     if row and row.client_id!=data.client_id: raise HTTPException(422,'A contract cannot be moved to another client.')
+    if data.odc:
+        company = db.get(CompanySettings, 1)
+        if not company or not any(b['code']==data.odc.branch and b.get('is_active',True) for b in company.profile.get('branches',[])):
+            raise HTTPException(422, 'Select an active acting branch.')
+        if row and db.query(Site).filter_by(contract_id=row.id).first():
+            raise HTTPException(409, 'Create a separate ODC job for work outside site attendance.')
+    if row and (row.profile or {}).get('odc') and db.query(Invoice.id).filter_by(invoice_number=f'ODC-{row.id}').first():
+        raise HTTPException(409, 'This ODC job has already been invoiced and cannot be changed.')
     duplicate=db.query(ClientContract).filter(func.upper(ClientContract.contract_number)==data.contract_number)
     if row: duplicate=duplicate.filter(ClientContract.id!=row.id)
     if duplicate.first(): raise HTTPException(409,'Contract reference already exists.')
@@ -130,7 +140,9 @@ def list_contracts(db:Session=Depends(get_db),user=Depends(reader)):
 
 @router.get('/options')
 def options(db:Session=Depends(get_db),user=Depends(reader)):
-    return {'clients':[{'id':c.id,'company_name':c.company_name,'billing_cycle':c.billing_cycle,'credit_terms_days':c.credit_terms_days} for c in db.query(Client).filter_by(is_active=True).order_by(Client.company_name).all()],
+    company = db.get(CompanySettings, 1)
+    return {'branches':[{'code':b['code'],'name':b['name']} for b in (company.profile.get('branches',[]) if company else []) if b.get('is_active',True)],
+            'clients':[{'id':c.id,'company_name':c.company_name,'branch':c.branch,'billing_cycle':c.billing_cycle,'credit_terms_days':c.credit_terms_days} for c in db.query(Client).filter_by(is_active=True).order_by(Client.company_name).all()],
             'sites':[{'id':s.id,'client_id':s.client_id,'site_name':s.site_name,'site_code':s.site_code,'contract_id':s.contract_id} for s in db.query(Site).filter_by(is_active=True).order_by(Site.site_name).all()]}
 
 

@@ -5,6 +5,7 @@ import FilterBar from '../components/FilterBar';
 import Table from '../components/Table';
 import StatusBadge from '../components/StatusBadge';
 import DetailDrawer from '../components/DetailDrawer';
+import DirectInvoiceModal from '../modals/DirectInvoiceModal';
 import GenerateInvoiceModal from '../modals/GenerateInvoiceModal';
 import InvoicePrintModal from '../modals/InvoicePrintModal';
 import { formatCurrency, formatDate } from '../utils/helpers';
@@ -31,6 +32,7 @@ export default function InvoicesView() {
   const [branch, setBranch] = useState('');
   const [monthFilter, setMonthFilter] = useState('ALL');
 
+  const [directMode,setDirectMode] = useState('');
   const [isGenerateModalOpen, setGenerateModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [printingInvoice, setPrintingInvoice] = useState(null);
@@ -215,6 +217,11 @@ export default function InvoicesView() {
           </p>
         </div>
         {canCreate && (
+          <div className="flex flex-wrap gap-2">
+          {['ODC','Manual'].map(mode=><button key={mode}
+            disabled={branch === '__unassigned' || loading || Boolean(loadError) || Boolean(lookupWarning)}
+            className="rounded-xl border border-teal-700 bg-white px-4 py-2 text-xs font-bold text-teal-800 disabled:opacity-50"
+            onClick={()=>setDirectMode(mode)}>{mode} invoice</button>)}
           <button
             disabled={branch === '__unassigned' || loading || Boolean(loadError) || Boolean(lookupWarning)}
             onClick={() => setGenerateModalOpen(true)}
@@ -222,7 +229,7 @@ export default function InvoicesView() {
           >
             <Plus className="w-4 h-4" />
             <span>Generate Client Invoice</span>
-          </button>
+          </button></div>
         )}
       </div>
 
@@ -331,6 +338,8 @@ export default function InvoicesView() {
         }
       />
 
+      {directMode&&<DirectInvoiceModal mode={directMode} clients={clients} branch={branch} branchNames={branchNames}
+        onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>}
       <GenerateInvoiceModal
         isOpen={isGenerateModalOpen}
         onClose={() => setGenerateModalOpen(false)}

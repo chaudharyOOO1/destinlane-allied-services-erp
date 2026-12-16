@@ -36,3 +36,11 @@ If a save succeeded but the list could not refresh, keep the reference and refre
 If the account check cannot connect, use **Retry account check**. A temporary server outage does not automatically discard your login. An expired/revoked session requires signing in again. If a workspace cannot open, use **Reload workspace** and check whether any pending save already succeeded.
 
 The navy/gold company identity is shared across the sign-in screen, navigation and invoice printouts. The official logo file can be installed in those shared placements when its downloadable original is supplied.
+
+## ODC work without employee registration
+
+In **Contracts & Rates**, choose **Add contract** and set **Scope of work type** to **ODC**. Select the client and verify the acting branch. Enter the service date, number of people and one name per line. You can save an incomplete list as a draft. When the count matches the names, select **Active** and save. Enter the rate per person now or at billing. Use a separate job for each day. No employee, site roster, attendance or payroll record is created.
+
+Open **Billing & Invoices → ODC invoice**. Select the job, confirm the rate and GST, and choose whether to print personnel names. Names stay off the invoice by default. Save the draft and choose **View / print invoice**. Each job can generate one draft. Verify the names, date and price first because invoiced jobs are locked.
+
+For unrelated work use **Manual invoice**. Select a client and optionally a site. Enter a unique reference, service date, description, quantity, unit rate and GST. For a lump sum enter quantity 1. Review other invoices for the same work before saving. Due dates use the server's saved credit terms. A draft does not record payment.

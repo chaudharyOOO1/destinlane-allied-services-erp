@@ -42,7 +42,9 @@ def validate(db, data, row=None):
         if not company or not any(b['code'] == data.branch and b.get('is_active',True) for b in company.profile.get('branches', [])):
             raise HTTPException(422, 'Choose an active company branch.')
     if data.contract_id:
-        contract = db.get(ClientContract, data.contract_id)
+        contract = db.query(ClientContract).filter_by(id=data.contract_id).with_for_update().first()
+        if contract and (contract.profile or {}).get('odc'):
+            raise HTTPException(422, 'ODC jobs are billed directly without a site roster.')
         if not contract or contract.client_id != client.id or (contract.status not in {'DRAFT','ACTIVE','RENEWED'} and (not row or row.contract_id!=data.contract_id)):
             raise HTTPException(422, 'Choose a current or draft contract belonging to this client.')
     valid_staff = {s['id']:s for s in coordinator_options(db, client.id)}
@@ -91,7 +93,7 @@ def options(db:Session=Depends(get_db),user=Depends(require_ops_or_admin)):
     company = db.get(CompanySettings,1)
     return {'branches':[{'code':b['code'],'name':b['name']} for b in (company.profile.get('branches',[]) if company else []) if b.get('is_active',True)],
             'clients':[{'id':c.id,'company_name':c.company_name,'branch':c.branch or '', 'branch_region':c.branch_region,'staff':coordinator_options(db,c.id)} for c in db.query(Client).filter_by(is_active=True).order_by(Client.company_name).all()],
-            'contracts':[{'id':c.id,'client_id':c.client_id,'contract_number':c.contract_number,'status':c.status} for c in db.query(ClientContract).filter(ClientContract.status.in_(['DRAFT','ACTIVE','RENEWED'])).all()]}
+            'contracts':[{'id':c.id,'client_id':c.client_id,'contract_number':c.contract_number,'status':c.status} for c in db.query(ClientContract).filter(ClientContract.status.in_(['DRAFT','ACTIVE','RENEWED'])).all() if not (c.profile or {}).get('odc')]}
 
 
 @router.get('/{site_id}')
