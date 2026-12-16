@@ -5,6 +5,7 @@ import FilterBar from '../components/FilterBar';
 import Table from '../components/Table';
 import StatusBadge from '../components/StatusBadge';
 import DetailDrawer from '../components/DetailDrawer';
+import DailyOdcModal from '../modals/DailyOdcModal';
 import DirectInvoiceModal from '../modals/DirectInvoiceModal';
 import GenerateInvoiceModal from '../modals/GenerateInvoiceModal';
 import InvoicePrintModal from '../modals/InvoicePrintModal';
@@ -338,7 +339,9 @@ export default function InvoicesView() {
         }
       />
 
-      {directMode&&<DirectInvoiceModal mode={directMode} clients={clients} branch={branch} branchNames={branchNames}
+      {directMode==='ODC'?<DailyOdcModal clients={clients} branches={branches} branch={branch}
+        onExisting={()=>setDirectMode('Existing')} onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>:
+        directMode&&<DirectInvoiceModal mode={directMode==='Existing'?'ODC':directMode} clients={clients} branch={branch} branchNames={branchNames}
         onClose={()=>setDirectMode('')} onSave={handleSaveInvoices} onPrint={setPrintingInvoice}/>}
       <GenerateInvoiceModal
         isOpen={isGenerateModalOpen}

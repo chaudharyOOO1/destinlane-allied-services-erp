@@ -292,6 +292,7 @@ for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printa
     await page.goto(origin+'/billing');
     await button(page,mode+' invoice');
     if(mode==='ODC'){
+      await button(page,'Use a saved ODC job');
       await page.waitForSelector('#odc-job');
       await page.select('#odc-job','5');
     }else{
@@ -309,4 +310,50 @@ for(const mode of ['ODC','Manual']) test(mode+' invoice saves and opens a printa
     if(mode==='ODC')assert.equal(data.include_names,false);
     else assert.equal(data.invoice_number,'LOCAL-5');
   }finally{await browser.close();}
+});
+
+test('ODC combines daily counts without a job or names', async () => {
+  const browser=await launch();
+  try {
+    const page=await browser.newPage();
+    let request, writes=0;
+    await intercept(page,'billing',(req,path)=>{
+      if(path==='/erp/billing/invoices') return {data:[]};
+      if(path==='/erp/billing/branches') return {data:[{code:'DDN',name:'Dehradun'},{code:'DEL',name:'Delhi'}]};
+      if(path==='/erp/clients') return {data:[{id:1,company_name:'Test Hotel',branch:'DEL'}]};
+      if(path==='/erp/billing/odc'){
+        request=JSON.parse(req.postData());
+        writes++;
+        return {data:{id:11,client_id:1,billing_branch:'DDN',invoice_number:'ODC-TEST',total_amount:9600,subtotal:9600,
+          tax_amount:0,due_date:'2026-11-01',status:'DRAFT',notes:'Total person-days: 12'}};
+      }
+    });
+    await page.goto(origin+'/billing');
+    await button(page,'ODC invoice');
+    await page.select('#client','1');
+    await page.select('#acting-branch','DDN');
+    const setDate=(index,value)=>page.$$eval('form input[type=date]',(rows,i,v)=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(rows[i],v);
+      rows[i].dispatchEvent(new Event('input',{bubbles:true}));
+    },index,value);
+    await setDate(0,'2026-10-31');
+    const [count,rate]=await page.$$('form input[type=number]');
+    await count.type('5');
+    await rate.type('800');
+    await button(page,'+ Add day');
+    const fields=await page.$$('form input[type=number]');
+    assert.equal(await fields[3].evaluate(el=>el.value),'800');
+    await fields[2].type('7');
+    await setDate(1,'2026-10-31');
+    await page.waitForFunction(()=>document.body.innerText.includes('Use one headcount'),{timeout:4000});
+    await setDate(1,'2026-11-01');
+    await page.select('#gst-treatment','NONE');
+    await page.waitForFunction(()=>document.body.innerText.includes('12 person-days')&&document.body.innerText.includes('₹9,600'),{timeout:4000});
+    await button(page,'Save invoice draft');
+    await button(page,'View / print invoice');
+    await page.waitForFunction(()=>document.body.innerText.includes('Total person-days: 12'),{timeout:4000});
+    assert.equal(writes,1);
+    assert.deepEqual(request,{client_id:1,branch:'DDN',description:'',gst:'NONE',days:[
+      {day:'2026-10-31',headcount:5,rate:'800'},{day:'2026-11-01',headcount:7,rate:'800'}]});
+  } finally {await browser.close();}
 });

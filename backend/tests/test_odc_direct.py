@@ -65,3 +65,32 @@ def test_odc_rate_at_billing_and_print_names(postgres_workflow):
     assert 'Test Person' in res.json()['notes'] and float(res.json()['igst'])==90
     patch={'version':1,'profile':{**job,'contract_number':record['contract_number']}}
     assert http.patch(base+'contracts/'+str(record['id']),headers=headers,json=patch).status_code==409
+
+
+def test_daily_odc_no_contract_or_people(postgres_workflow):
+    http,sessions,_,today,_,_,_,client_id,_,_=postgres_workflow
+    headers=auth(http)
+    def post(data):
+        return http.post('/api/v1/erp/billing/odc',headers=headers,json=data)
+    days=[{'day':'2026-11-01','headcount':7,'rate':'850.25'},
+          {'day':'2026-10-31','headcount':5,'rate':'800'}]
+    data={'client_id':client_id,'branch':'BR-1','days':days,'gst':'INTRA'}
+    for invalid in [{'branch':'UNKNOWN'},{'days':[]},{'days':[days[0],days[0]]},
+                    *[{'days':[{**days[0],**change}]} for change in
+                      [{'headcount':0},{'headcount':1.5},{'rate':0},{'names':['Fake']}]]]:
+        assert post({**data,**invalid}).status_code==422
+    result=post(data)
+    assert result.status_code==201,result.text
+    inv=result.json()
+    assert inv['service_start']=='2026-10-31' and inv['service_end']=='2026-11-01'
+    assert inv['billing_month']=='2026-10' and inv['billing_branch']=='BR-1'
+    assert float(inv['subtotal'])==9951.75 and float(inv['total_amount'])==11743.07
+    assert '5 × INR 800.00' in inv['notes'] and '7 × INR 850.25' in inv['notes']
+    assert 'Total person-days: 12' in inv['notes']
+    assert post({**data,'days':list(reversed(days))}).status_code==409
+    with sessions() as db:
+        for table in ['employees','attendance','shift_rosters','client_contracts']:
+            assert db.execute(text('select count(*) from '+table)).scalar()==0
+        assert db.execute(text('select count(*) from invoices')).scalar()==1
+    single=post({**data,'days':[days[1]],'description':'Another event','gst':'NONE'})
+    assert single.status_code==201 and float(single.json()['total_amount'])==4000

@@ -1,4 +1,7 @@
 """Operational accounts writes. MD double-entry books use their own service."""
+import hashlib
+import json
+from app.models.company import CompanySettings
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Annotated, Literal
@@ -237,4 +240,61 @@ def direct_invoice(payload:DirectDraft, db:Session=Depends(get_db), current_user
                             tax_rate=0 if payload.gst=='NONE' else 18,
                             tax_mode='INTER' if payload.gst=='INTER' else 'INTRA')
     data.update(subtotal=invoice.subtotal, tax_rate=invoice.tax_rate)
+    return save_invoice(db, invoice, data)
+
+
+class OdcDay(Command):
+    day: date
+    headcount: int = Field(strict=True, ge=1, le=10000)
+    rate: Money = Field(gt=0)
+
+
+class DailyOdcDraft(Command):
+    client_id: int = Field(gt=0, le=2147483647)
+    branch: str = Field(min_length=1, max_length=100)
+    days: list[OdcDay] = Field(min_length=1, max_length=366)
+    gst: Literal['NONE','INTRA','INTER']
+    description: str = Field(default='', max_length=500)
+
+    @model_validator(mode='after')
+    def unique_days(self):
+        if len({row.day for row in self.days}) != len(self.days):
+            raise ValueError('Use one headcount per service date.')
+        return self
+
+
+@router.post('/billing/odc', status_code=201)
+def daily_odc_invoice(payload: DailyOdcDraft, db: Session = Depends(get_db),
+                      current_user=Depends(require_accounts_or_admin)):
+    client = db.get(Client, payload.client_id)
+    if not client or not client.is_active or not client.branch:
+        raise HTTPException(422, 'Select an active client with a branch.')
+    company = db.get(CompanySettings, 1)
+    if not company or not any(b['code'] == payload.branch and b.get('is_active', True)
+                              for b in company.profile.get('branches', [])):
+        raise HTTPException(422, 'Select an active acting branch.')
+    days = sorted(payload.days, key=lambda row: row.day)
+    start, end = days[0].day, days[-1].day
+    subtotal = sum(row.headcount * row.rate for row in days)
+    if subtotal > 99999999:
+        raise HTTPException(422, 'The combined subtotal exceeds the invoice limit.')
+
+    # A retry (including a reordered list) must hit the same unique invoice number.
+    key = [client.id, payload.branch, payload.description.casefold(),
+           [(r.day.isoformat(), r.headcount, f'{r.rate:.2f}') for r in days]]
+    digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16].upper()
+    number = f'ODC-{start:%Y%m%d}-{digest}'
+    issued = business_date()
+    terms = client.credit_terms_days
+    due = issued + timedelta(days=terms) if terms is not None else max(issued, end)
+    invoice = InvoiceCreate(client_id=client.id, invoice_number=number, billing_month=start.strftime('%Y-%m'),
+                            issue_date=issued, due_date=due, subtotal=subtotal,
+                            tax_rate=0 if payload.gst=='NONE' else 18,
+                            tax_mode='INTER' if payload.gst=='INTER' else 'INTRA')
+    lines = [payload.description or 'ODC services']
+    lines.extend(f'{r.day:%d %b %Y} · {r.headcount} × INR {r.rate:.2f} = INR {r.headcount*r.rate:.2f}'
+                 for r in days)
+    lines.append(f'Total person-days: {sum(r.headcount for r in days)}')
+    data = invoice.model_dump(exclude={'tax_mode'})
+    data.update(billing_branch=payload.branch, service_start=start, service_end=end, notes='\n'.join(lines))
     return save_invoice(db, invoice, data)

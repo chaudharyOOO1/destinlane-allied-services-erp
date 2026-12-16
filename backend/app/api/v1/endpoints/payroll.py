@@ -29,7 +29,7 @@ def _money(value):
 @router.get("/billing/branches")
 def billing_branches(db: Session = Depends(get_db), current_user=Depends(require_accounts_or_admin)):
     company = db.get(CompanySettings, 1)
-    return [{"code": b["code"], "name": b["name"]} for b in
+    return [{"code": b["code"], "name": b["name"], **({"is_active": False} if not b.get("is_active", True) else {})} for b in
             (company.profile.get("branches", []) if company else [])]
 
 
